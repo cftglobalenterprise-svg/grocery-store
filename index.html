@@ -794,6 +794,9 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
       <button class="nav-btn" id="navbtn-aiboard" onclick="posSwitchTab('aiboard')" style="display:none">
         <span class="nav-icon">🤖</span> AI 员工看板
       </button>
+      <button class="nav-btn" id="navbtn-cropper" onclick="window.open('cropper.html','_blank','noopener')" style="display:none">
+        <span class="nav-icon">✂️</span> 裁剪工具
+      </button>
       <button class="nav-btn" id="navbtn-suppliers" onclick="posSwitchTab('suppliers')" style="display:none">
         <span class="nav-icon">📦</span> 供应商收据
       </button>
@@ -9305,7 +9308,7 @@ function applyRolePermissions(role) {
   if(role === 'branch') {
     document.body.classList.remove('hq-mode');
     // 分店: 门市收银、库存管理、订单（只看，不能新增）
-    ['navbtn-instore','navbtn-stock','navbtn-orders','navbtn-debtors'].forEach(id => {
+    ['navbtn-instore','navbtn-stock','navbtn-orders','navbtn-debtors','navbtn-cropper'].forEach(id => {
       const el = document.getElementById(id);
       if(el) el.style.display = '';
     });
@@ -9331,7 +9334,7 @@ function applyRolePermissions(role) {
   } else {
     // 总部: 全部功能 + 总部报表
     ['navbtn-instore','navbtn-stock','navbtn-orders','navbtn-debtors',
-     'navbtn-hq','navbtn-payroll','navbtn-lhdn','navbtn-assets','navbtn-owner','navbtn-aiboard','navbtn-suppliers'].forEach(id => {
+     'navbtn-hq','navbtn-payroll','navbtn-lhdn','navbtn-assets','navbtn-owner','navbtn-aiboard','navbtn-cropper','navbtn-suppliers'].forEach(id => {
       const el = document.getElementById(id);
       if(el) el.style.display = (id === 'navbtn-lhdn' && !SHOW_LHDN_NAV) ? 'none' : '';
     });
