@@ -9057,7 +9057,12 @@ function _posSwitchTabInner(t) {
   if(page) {
     if(page.id !== 'page-instore' && page.childElementCount === 0) {
       const tpl = document.getElementById('tpl-' + page.id);
-      if(tpl) page.appendChild(tpl.content.cloneNode(true));
+      if(tpl) {
+        page.appendChild(tpl.content.cloneNode(true));
+        // 页面内容每次进来都是全新 clone，里面的 Category 下拉选单会变回空白默认值，
+        // 必须立刻重新填一次（不能靠 _catDropdownsDirty，那个只在商品数据变动时才会设成 true）
+        updateCategoryDropdowns();
+      }
     }
     page.classList.add('active');
   }
