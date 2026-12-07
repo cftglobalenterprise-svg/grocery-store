@@ -2852,7 +2852,39 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
 <script>
 const SUPABASE_URL = 'https://zyeyhyfdjtgmoocdjgcg.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5ZXloeWZkanRnbW9vY2RqZ2NnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ3NTAxMjIsImV4cCI6MjA5MDMyNjEyMn0.9W1f4KWxj82J8cgD1oPEmMfpqcFe11an9v9-ybjV-Sw';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// ── POS_GUARD 总开关 ─────────────────────────────────────────────
+// 纯前端止血（防重复扣库存 / 防误报 / 请求逾时 / 离线提示）的总开关，预设开启。
+// 紧急关闭：在浏览器 console 执行  localStorage.setItem('posGuard','0')  然后重新整理页面 → 立刻退回旧行为。
+// 重新开启：localStorage.removeItem('posGuard')  再重新整理。
+const POS_GUARD = (() => { try { return localStorage.getItem('posGuard') !== '0'; } catch(e) { return true; } })();
+
+// 给每个 Supabase 请求加逾时：写入 20 秒、读取 45 秒。逾时＝「结果未确认」（请求可能已在伺服器端生效），
+// 不是「确定失败」，后面的防重复逻辑会用读回验证来处理。realtime(WebSocket)不走 fetch，不受影响。
+function fetchWithTimeout(input, init) {
+  init = init || {};
+  const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+  const ms = (method === 'GET' || method === 'HEAD') ? 45000 : 20000;
+  const ctl = new AbortController();
+  const outer = init.signal;
+  if(outer) { if(outer.aborted) ctl.abort(); else outer.addEventListener('abort', () => ctl.abort(), { once: true }); }
+  const timer = setTimeout(() => ctl.abort(), ms);
+  return fetch(input, Object.assign({}, init, { signal: ctl.signal })).then(
+    r => { clearTimeout(timer); return r; },
+    e => {
+      clearTimeout(timer);
+      if(ctl.signal.aborted && !(outer && outer.aborted)) {
+        const te = new Error('请求逾时（' + (ms/1000) + '秒），结果未确认');
+        te.name = 'TimeoutError'; te.unconfirmed = true;
+        throw te;
+      }
+      throw e;
+    }
+  );
+}
+
+const sb = POS_GUARD
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: fetchWithTimeout } })
+  : supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 // 是否在左侧选单显示「税务 LHDN」入口。目前交给会计处理，所以隐藏（false）。
 // 只影响选单入口；LHDN 的程式码、资料表、功能都还在。要恢复，把这里改成 true 即可。
@@ -2892,6 +2924,7 @@ async function init() {
     document.getElementById('app').style.display = 'flex';
     setSync('ok','已同步');
     setPayStatus('unpaid'); // set initial button state
+    setTimeout(gCheckInflightOnLoad, 800); // 发现上次没完成的结账/入库/转移/撤回 → 弹出「检查并完成」提示
   } catch(e) {
     document.getElementById('loading').querySelector('p').textContent = '连接失败，请刷新页面';
   }
@@ -2931,6 +2964,890 @@ async function adjustStockAtomic(item, field, delta) {
   item[field] = next; // 同步本地缓存，让画面立刻显示正确数字
   return next;
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// POS_GUARD BEGIN —— 纯前端止血层（第一段）。全部新行为受 POS_GUARD 开关控制。
+//
+// 设计重点：
+//  1) 「交易日誌(journal)」：每次结账/入库/转移/撤回，先把「要做的每一步」存进 localStorage，
+//     再逐步执行。每一步有 stage：init(未开始) → attempted(已送出，结果未确认) → done(已确认完成)。
+//  2) 库存步骤用「读回验证」：送出前记下扣前库存 preQty；若中途断网/逾时不知道有没有写成功，
+//     重试时重新读库存：== preQty+delta 代表上次其实已写入 → 直接标记完成、不再扣；
+//     == preQty 代表没写入 → 再写一次（写的是绝对值 preQty+delta，所以即使上次的请求之后才抵达伺服器，也是同一个值，不会变成扣两次）。
+//     都不是 → 库存被别处改动过，无法判断，停下来请人工确认（宁可挡住，也不乱写）。
+//  3) 订单步骤用「paid_at=结账时间戳 + item_id」查是否已存在，存在就不再 insert。
+//  4) 作废/取消：先把订单「删除/标记」（带条件、并回传受影响的列数）再还库存。重复点击时第二次影响 0 列 → 不还库存。
+//
+// 已知限制（务必知道）：
+//  · 读回验证假设「同一件商品在这几秒内没有别的设备也在改同一个库存栏位」。若有（他机同时卖同一商品），
+//    可能误判成「已写入」或「无法判断」。无法判断时系统会停下来，不会乱写。
+//  · 这是前端防护，不是资料库层的原子操作；真正彻底要靠第二段（资料库 RPC / 唯一约束）。
+//  · 日誌存在这台浏览器的 localStorage；换设备/清除浏览资料就没了。
+// ═══════════════════════════════════════════════════════════════════
+const _gLocks = {};
+function guardToast(msg) {
+  try {
+    if(typeof showPosToast === 'function' && document.getElementById('pos-toast')) { showPosToast(msg); return; }
+  } catch(e) {}
+  try { alert(msg); } catch(e) {}
+}
+function gLockTry(name) {
+  if(_gLocks[name]) { guardToast('处理中，请稍候'); return false; }
+  _gLocks[name] = true; return true;
+}
+function gLockFree(name) { _gLocks[name] = false; }
+function guardOnline(what) {
+  if(!POS_GUARD) return true;
+  if(typeof navigator !== 'undefined' && navigator.onLine === false) { guardToast('离线中，请勿' + what); return false; }
+  return true;
+}
+function gSetupOfflineBanner() {
+  let bar = document.getElementById('pos-offline-bar');
+  if(!bar) {
+    bar = document.createElement('div');
+    bar.id = 'pos-offline-bar';
+    bar.textContent = '离线中，请勿结账';
+    bar.style.cssText = 'display:none;position:fixed;top:0;left:0;right:0;z-index:100001;background:#c0392b;color:#fff;text-align:center;font-weight:700;font-size:15px;padding:8px 10px;';
+    document.body.appendChild(bar);
+  }
+  const upd = () => { bar.style.display = (navigator.onLine === false) ? 'block' : 'none'; };
+  window.addEventListener('online', upd);
+  window.addEventListener('offline', upd);
+  upd();
+}
+if(POS_GUARD) {
+  if(document.body) gSetupOfflineBanner();
+  else document.addEventListener('DOMContentLoaded', gSetupOfflineBanner);
+}
+
+// ── 日誌存取（localStorage 为主，记忆体备援）──
+const _jMem = {};
+function jGet(k) {
+  try { const s = localStorage.getItem(k); if(s) return JSON.parse(s); } catch(e) {}
+  return _jMem[k] || null;
+}
+function jSave(k, j) {
+  _jMem[k] = j;
+  try { localStorage.setItem(k, JSON.stringify(j)); } catch(e) { console.warn('journal persist failed', e); }
+}
+function jClear(k) {
+  delete _jMem[k];
+  try { localStorage.removeItem(k); } catch(e) {}
+}
+function gErr(msg, extra) { const e = new Error(msg); if(extra) Object.assign(e, extra); return e; }
+function gMsg(error) { return (error && (error.message || error.details)) || String(error || '未知错误'); }
+function gEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// ── 任务（task）建构 ──
+function gStockTask(item, field, delta, extra) {
+  const tbl = itemTable(item);
+  return Object.assign({
+    type: 'stock', k: 'stock:' + tbl + ':' + item.id + ':' + field + ':' + delta + ((extra && extra.kx != null) ? ':' + extra.kx : ''),
+    tbl, id: item.id, field, delta, name: item.name, stage: 'init', preQty: null
+  }, extra || {});
+}
+// 与 restoreOrderStock 同样的判断，但只产生「任务清单」，不直接写入
+function gRestoreTasks(order, grp, dep) {
+  const out = [];
+  const item = items.find(i => String(i.id) === String(order.item_id));
+  if(!item) return out;
+  if(item.is_service || item.ignore_stock) return out;
+  const field = order.deduct_from === 'home' ? 'home_qty' : 'shop_qty';
+  const qty = +(order.qty || 0);
+  if(!qty) return out;
+  const mk = (it) => gStockTask(it, field, qty, { grp, dep, kx: order.id });
+  if(item.bundle_components?.battery_id && item.bundle_components?.cartridge_id) {
+    const bat = items.find(i => String(i.id) === String(item.bundle_components.battery_id));
+    const car = items.find(i => String(i.id) === String(item.bundle_components.cartridge_id));
+    if(bat) out.push(mk(bat));
+    if(car) out.push(mk(car));
+  } else {
+    out.push(mk(item));
+  }
+  return out;
+}
+function gOrderTbl(o) { return (o && o.business === 'K19') ? 'g_orders' : 'orders'; }
+
+// ── 任务执行器：每个都检查 {error}，不依赖 try/catch ──
+async function gReadQty(t) {
+  const { data, error } = await sb.from(t.tbl).select(t.field).eq('id', t.id).single();
+  if(error) throw gErr('读取库存失败（' + (t.name||'') + '）：' + gMsg(error), { unconfirmed: true });
+  return +((data || {})[t.field] || 0);
+}
+function gLocalSync(t, val) {
+  const it = items.find(i => String(i.id) === String(t.id) && itemTable(i) === t.tbl);
+  if(it) it[t.field] = val;
+}
+async function gRunStock(t, j) {
+  if(t.stage === 'done') return;
+  const cur = await gReadQty(t);
+  if(t.stage === 'attempted') {
+    if(cur === t.preQty + t.delta) { t.stage = 'done'; gLocalSync(t, cur); jSave(j.key, j); return; } // 上次其实已写入
+    if(cur !== t.preQty) {
+      throw gErr('「' + t.name + '」库存现为 ' + cur + '，与上次记录（原 ' + t.preQty + '，应变 ' + (t.preQty + t.delta) + '）都不符，无法确认上次是否已写入（可能有别的设备同时改了这个库存）。请先核对库存；确认无误后到提示窗选「已确认无误，清除」。', { ambiguous: true });
+    }
+    // cur === preQty：上次没写进去，下面再写一次（写的是同一个绝对值）
+  } else {
+    t.preQty = cur;
+  }
+  t.stage = 'attempted'; jSave(j.key, j);
+  const next = t.preQty + t.delta;
+  const { error } = await sb.from(t.tbl).update({ [t.field]: next }).eq('id', t.id);
+  if(error) throw gErr('库存写入未确认（' + t.name + '）：' + gMsg(error), { unconfirmed: true });
+  t.stage = 'done'; gLocalSync(t, next); jSave(j.key, j);
+}
+async function gRunOrderInsert(t, j) {
+  if(t.stage === 'done') return;
+  if(t.stage === 'attempted') {
+    const { data, error } = await sb.from(t.tbl).select('id').eq('paid_at', j.ts).eq('item_id', t.payload.item_id);
+    if(error) throw gErr('核对订单失败（' + t.name + '）：' + gMsg(error), { unconfirmed: true });
+    if((data || []).length > (t.nth || 0)) { t.stage = 'done'; jSave(j.key, j); return; } // 上次其实已写入
+  }
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { error } = await sb.from(t.tbl).insert(t.payload);
+  if(error) throw gErr('订单写入未确认（' + t.name + '）：' + gMsg(error), { unconfirmed: true });
+  t.stage = 'done'; jSave(j.key, j);
+}
+async function gRunDebtInsert(t, j) {
+  if(t.stage === 'done') return;
+  if(t.stage === 'attempted') {
+    const { data, error } = await sb.from(t.tbl).select('id').eq('created_at', t.payload.created_at).eq('customer_name', t.payload.customer_name);
+    if(error) throw gErr('核对欠款记录失败：' + gMsg(error));
+    if((data || []).length) { t.stage = 'done'; jSave(j.key, j); return; }
+  }
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { error } = await sb.from(t.tbl).insert(t.payload);
+  if(error) throw gErr(gMsg(error));
+  t.stage = 'done'; jSave(j.key, j);
+}
+async function gRunPointsInsert(t, j) {
+  if(t.stage === 'done') return;
+  if(t.stage === 'attempted') {
+    const { data, error } = await sb.from('customer_points_ledger').select('id')
+      .eq('checkout_ts', t.payload.checkout_ts).eq('reason', t.payload.reason).eq('customer_id', t.payload.customer_id);
+    if(error) throw gErr('核对积分记录失败：' + gMsg(error));
+    if((data || []).length) { t.stage = 'done'; jSave(j.key, j); return; }
+  }
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { error } = await sb.from('customer_points_ledger').insert(t.payload);
+  if(error) throw gErr(gMsg(error));
+  t.stage = 'done'; jSave(j.key, j);
+  _customerPointsLoaded = false; _checkoutPointsLoaded = false;
+}
+// 删除/标记订单：带条件并回传受影响的列。effective=false 表示「这次没有改到任何列」（别人/上一次已处理）→ 不还库存。
+async function gRunOrderDelete(t, j) {
+  if(t.stage === 'done') return;
+  const was = t.stage === 'attempted';
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { data, error } = await sb.from(t.tbl).delete().eq('id', t.id).select('id');
+  if(error) throw gErr('删除订单未确认：' + gMsg(error), { unconfirmed: true });
+  t.effective = was || (data || []).length > 0;
+  t.stage = 'done'; jSave(j.key, j);
+}
+async function gRunOrderMark(t, j) {
+  if(t.stage === 'done') return;
+  const was = t.stage === 'attempted';
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { data, error } = await sb.from(t.tbl).update({ status: 'cancelled' }).eq('id', t.id)
+    .or('status.is.null,status.neq.cancelled').select('id');
+  if(error) throw gErr('取消订单未确认：' + gMsg(error), { unconfirmed: true });
+  t.effective = was || (data || []).length > 0;
+  t.stage = 'done'; jSave(j.key, j);
+}
+// 积分撤回（与 reversePointsForOrder 同逻辑，但检查每个 error；已处理过的 ledger 靠 ref_ledger_id 去重，可安全重跑）
+async function gRunPointsReverse(t, j) {
+  if(t.stage === 'done') return;
+  t.stage = 'attempted'; jSave(j.key, j);
+  if(!t.paid_at) { t.stage = 'done'; jSave(j.key, j); return; }
+  const { data: entries, error } = await sb.from('customer_points_ledger').select('*').in('reason', ['earn','redeem']).eq('checkout_ts', t.paid_at);
+  if(error) throw gErr(gMsg(error));
+  for(const entry of (entries || [])) {
+    const { data: ex, error: e2 } = await sb.from('customer_points_ledger').select('id').eq('ref_ledger_id', entry.id).maybeSingle();
+    if(e2) throw gErr(gMsg(e2));
+    if(ex) continue;
+    const { error: e3 } = await sb.from('customer_points_ledger').insert({
+      customer_id: entry.customer_id, customer_name: entry.customer_name,
+      delta: -entry.delta, reason: 'void', ref_ledger_id: entry.id,
+      note: entry.reason === 'redeem' ? '撤回消费，退回折抵用的积分' : '撤回消费，扣回积分'
+    });
+    if(e3) throw gErr(gMsg(e3));
+    _customerPointsLoaded = false; _checkoutPointsLoaded = false;
+  }
+  t.stage = 'done'; jSave(j.key, j);
+}
+async function gRunDebtDelete(t, j) {
+  if(t.stage === 'done') return;
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { data, error } = await sb.from(t.tbl).select('*');
+  if(error) throw gErr(gMsg(error));
+  const m = (data || []).find(d => Math.abs(new Date(d.created_at).getTime() - t.oTime) < 600000);
+  if(m) {
+    const { error: e2 } = await sb.from(t.tbl).delete().eq('id', m.id);
+    if(e2) throw gErr(gMsg(e2));
+  }
+  t.stage = 'done'; jSave(j.key, j);
+}
+async function gRunHistory(t, j) {
+  if(t.stage === 'done') return;
+  if(t.stage === 'attempted') { t.stage = 'done'; jSave(j.key, j); throw gErr('转移历史上次写入状态未确认，请到历史记录核对'); }
+  t.stage = 'attempted'; jSave(j.key, j);
+  const lines = j.histLines || [];
+  const { error } = await sb.from('restock_pick_history').insert({
+    items: { transferred: lines, supplier_needed: t.supplier || [] },
+    total_lines: lines.length,
+    total_qty: lines.reduce((s, l) => s + (+l.qty || 0), 0)
+  });
+  if(error) { t.stage = 'done'; jSave(j.key, j); throw gErr(gMsg(error)); }
+  t.stage = 'done'; jSave(j.key, j);
+}
+async function gRunDraftDelete(t, j) {
+  if(t.stage === 'done') return;
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { error } = await sb.from('restock_pick_draft').delete().eq('id', 1);
+  t.stage = 'done'; jSave(j.key, j);
+  if(error) throw gErr(gMsg(error));
+}
+async function gRunTask(t, j) {
+  switch(t.type) {
+    case 'stock': return gRunStock(t, j);
+    case 'order_insert': return gRunOrderInsert(t, j);
+    case 'debt_insert': return gRunDebtInsert(t, j);
+    case 'points_insert': return gRunPointsInsert(t, j);
+    case 'order_delete': return gRunOrderDelete(t, j);
+    case 'order_mark': return gRunOrderMark(t, j);
+    case 'points_reverse': return gRunPointsReverse(t, j);
+    case 'debt_delete': return gRunDebtDelete(t, j);
+    case 'history': return gRunHistory(t, j);
+    case 'draft_delete': return gRunDraftDelete(t, j);
+  }
+  throw gErr('未知任务类型 ' + t.type);
+}
+
+const _gHooks = {}; // kind -> (task, journal) 每个任务确认完成后呼叫（用来把完成的项目从购物车/清单移除）
+
+// 依序执行日誌。硬任务失败 → throw（日誌保留）；soft 任务失败 → 记入 warnings，继续往下。
+async function gRunJournal(j) {
+  j.attempts = (j.attempts || 0) + 1; jSave(j.key, j);
+  const warnings = [];
+  for(const t of j.tasks) {
+    if(t.dep) {
+      const d = j.tasks.find(x => x.k === t.dep);
+      if(d && d.stage === 'done' && d.effective === false) { t.stage = 'done'; t.skipped = true; jSave(j.key, j); continue; }
+    }
+    try {
+      await gRunTask(t, j);
+    } catch(e) {
+      if(t.soft) { warnings.push((t.warn || '步骤未完成') + '：' + gMsg(e)); continue; }
+      throw e;
+    }
+    try { if(_gHooks[j.kind]) _gHooks[j.kind](t, j); } catch(e) { console.error('hook', e); }
+  }
+  return warnings;
+}
+function gTouched(j) { return j.tasks.some(t => t.stage !== 'init'); }
+async function gExec(j) {
+  try {
+    const warnings = await gRunJournal(j);
+    jClear(j.key);
+    return { ok: true, warnings };
+  } catch(e) {
+    console.error('[POS_GUARD]', j.kind, e);
+    const touched = gTouched(j);
+    if(!touched) jClear(j.key); // 什么都还没送出 → 没有残留
+    return { ok: false, error: e, touched };
+  }
+}
+// 新操作 vs 上次未完成的日誌：沿用同一个任务（保留 preQty/stage），并处理「孤儿」（上次已送出却不在这次清单里）
+function gReconcile(key, kind, label, newTasks, extra) {
+  const j = { key, kind, v: 1, ts: new Date().toISOString(), startedAt: Date.now(), label, tasks: newTasks, attempts: 0 };
+  if(extra) Object.assign(j, extra);
+  const old = jGet(key);
+  if(!old || !old.tasks) return j;
+  const oldBy = new Map(old.tasks.map(t => [t.k, t]));
+  const incompleteGrp = new Set(old.tasks.filter(t => t.stage !== 'done').map(t => t.grp).filter(g => g != null));
+  const reuse = (o) => o.stage !== 'done' || (o.grp != null && incompleteGrp.has(o.grp));
+  const used = new Set();
+  j.tasks = newTasks.map(n => {
+    const o = oldBy.get(n.k);
+    if(o && reuse(o)) { used.add(o.k); return o; }
+    return n;
+  });
+  // 「孤儿」＝上次留下、这次清单里没有、且状态不明或所属那一笔已经做到一半的步骤
+  const partialGrp = new Set(old.tasks.filter(t => t.stage !== 'init').map(t => t.grp).filter(g => g != null));
+  const orphans = old.tasks.filter(o => o.stage !== 'done' && !used.has(o.k) && (o.stage === 'attempted' || (o.grp != null && partialGrp.has(o.grp))));
+  if(orphans.length) {
+    const when = old.startedAt ? new Date(old.startedAt).toLocaleString('zh-CN') : '';
+    if(!confirm('上一次' + label + '有 ' + orphans.length + ' 个步骤状态未确认（' + when + '）。\n继续会放弃这些旧记录。请确认库存与记录已核对无误。\n\n确定＝放弃旧记录并继续；取消＝先不动')) return null;
+  }
+  if(old.histLines) j.histLines = old.histLines;
+  if(old.startedAt) j.startedAt = old.startedAt;
+  return j;
+}
+
+// ═══ 结账 ═══
+function gCheckoutUiReset() {
+  if(_posPointsCustomer) {
+    clearPosPointsCustomer();
+    cancelPosRedeem();
+    setPosPointsMode('earn');
+    const ptsRow = document.getElementById('pos-points-row');
+    if(ptsRow) ptsRow.style.display = 'none';
+    const discBtn = document.getElementById('pos-discount-toggle-btn');
+    if(discBtn) { discBtn.style.opacity = ''; discBtn.style.pointerEvents = ''; }
+  }
+  instoreCart = [];
+  setTimeout(() => { document.getElementById('pos-search-input')?.focus(); }, 50);
+  _posDiscountConfirmed = false;
+  _posDiscountConfirmedAmt = 0;
+  const discRow = document.getElementById('pos-discount-row');
+  if(discRow) discRow.style.display = 'none';
+  const discVal = document.getElementById('pos-discount-val');
+  if(discVal) discVal.value = '';
+  const confirmedRow = document.getElementById('pos-discount-confirmed-row');
+  if(confirmedRow) confirmedRow.style.display = 'none';
+  const inputRow = document.getElementById('pos-discount-input-row');
+  if(inputRow) inputRow.style.display = 'flex';
+  renderInstoreCart();
+  updatePosCartUI();
+  renderPosGrid();
+  const barcodeInput = document.getElementById('ins-barcode-input');
+  if(barcodeInput) barcodeInput.value = '';
+}
+function gCheckoutFailMsg(res) {
+  const d = gMsg(res.error);
+  if(!res.touched) return '结账失败（尚未扣库存、尚未记录任何订单）：' + d + '\n可以直接再按一次付款。';
+  if(res.error && res.error.ambiguous) return '结账状态未确认，请先查看销售记录再决定，不要直接重按。\n' + d;
+  return '结账状态未确认，请先查看销售记录再决定，不要直接重按。\n' + d +
+    '\n\n购物车已保留。如确认要继续，再按一次付款：系统会先核对再补完，不会重复扣库存或重复记订单。';
+}
+async function instoreCheckoutG(payMethod, creditName, discountAmt) {
+  if(!instoreCart.length) { alert('购物车是空的，请先扫描商品'); return; }
+  if(!guardOnline('结账')) return;
+  if(!gLockTry('checkout')) return;
+  try { return await gCheckoutInner(payMethod, creditName, discountAmt); }
+  finally { gLockFree('checkout'); }
+}
+async function gCheckoutInner(payMethod, creditName, discountAmt) {
+  const KEY = 'pos_inflight_checkout';
+  const receiptCustomerName = _posPointsCustomer && _posPointsCustomer.name ? _posPointsCustomer.name : '门市现场';
+  const cartSig = JSON.stringify(instoreCart.map(c => [String(c.item.id), +c.qty, +(c.itemDiscount) || 0]));
+  const sig = JSON.stringify({
+    cartSig, pm: payMethod || '', cn: creditName || '', d: +(+discountAmt || 0).toFixed(2),
+    cust: _posPointsCustomer ? _posPointsCustomer.id : null, mode: _posPointsMode,
+    red: (_posPointsMode === 'redeem' && _posRedeemConfirmed) ? _posRedeemPoints : 0
+  });
+  let j = jGet(KEY);
+  if(j && j.sig !== sig) { setSync('err', '有未完成的结账'); gShowInflightDialog(); return false; }
+
+  setSync('busy', '检查库存...');
+  try { await loadItems(); }
+  catch(e) {
+    setSync('err', '失败');
+    alert('无法连线，尚未扣库存、尚未记录任何订单。\n请检查网络后再试。\n' + gMsg(e));
+    return false;
+  }
+
+  if(!j) {
+    // 全新结账：先用最新库存检查（与旧版相同）
+    for(const c of instoreCart) {
+      const item = items.find(i => String(i.id) === String(c.item.id));
+      if(!item) { alert('商品 "' + c.item.name + '" 找不到，请刷新'); setSync('ok',''); return false; }
+      if(item.bundle_components && item.bundle_components.battery_id && item.bundle_components.cartridge_id) {
+        const bat = items.find(i => String(i.id) === String(item.bundle_components.battery_id));
+        const car = items.find(i => String(i.id) === String(item.bundle_components.cartridge_id));
+        if(!item.ignore_stock && (!bat || bat.shop_qty < c.qty)) {
+          alert('店里库存不足！\n套装零件 "' + (bat?bat.name:'Battery') + '" 只剩 ' + (bat?bat.shop_qty:0) + ' 个，套装需要 ' + c.qty + ' 个');
+          setSync('ok',''); return false;
+        }
+        if(!item.ignore_stock && (!car || car.shop_qty < c.qty)) {
+          alert('店里库存不足！\n套装零件 "' + (car?car.name:'Cartridge') + '" 只剩 ' + (car?car.shop_qty:0) + ' 个，套装需要 ' + c.qty + ' 个');
+          setSync('ok',''); return false;
+        }
+      } else {
+        if(!item.is_service && !item.ignore_stock && item.shop_qty < c.qty) {
+          alert('店里库存不足！\n"' + item.name + '" 只剩 ' + item.shop_qty + ' 个\n（可能已被预留给其他订单）');
+          setSync('ok',''); return false;
+        }
+      }
+    }
+    // 建构交易计划（金额计算与旧版完全相同）
+    const { savings: checkoutSavings, itemFinalTotals: checkoutFinalTotals } = applyBundleRulesToCart(instoreCart);
+    const brFinalTotals = checkoutFinalTotals && checkoutFinalTotals.size > 0 ? checkoutFinalTotals : (instoreCart._bundleItemFinalTotals || new Map());
+    const rawItemTotalOf = (c) => {
+      if(c.item.is_service && c.item.service_tiers && c.item.service_tiers.length)
+        return getInstoreItemPricing(c).totalPrice;
+      return brFinalTotals.has(c.item.id) ? brFinalTotals.get(c.item.id) : getInstoreItemPricing(c).totalPrice;
+    };
+    const afterItemDiscountOf = (c) => Math.max(0, rawItemTotalOf(c) - (+(c.itemDiscount)||0));
+    const grossTotal = instoreCart.reduce((s,c) => s + afterItemDiscountOf(c), 0);
+    const discount = +(discountAmt||0);
+    const total = Math.max(0, grossTotal - discount);
+    const discountRatio = grossTotal > 0 ? (total / grossTotal) : 1;
+    const eligibleGrossTotal = instoreCart.reduce((s,c) => {
+      if(!itemEarnsPoints(c.item)) return s;
+      return s + afterItemDiscountOf(c);
+    }, 0);
+    const pointsEligibleTotal = eligibleGrossTotal * discountRatio;
+    const _checkoutTs = new Date().toISOString();
+    const tasks = [];
+    const nthCount = {};
+    let idx = 0;
+    for(const c of instoreCart) {
+      const item = items.find(i => String(i.id) === String(c.item.id));
+      if(!item) { alert('结账失败：找不到商品 ' + c.item.name); setSync('err','失败'); return false; }
+      const rawItemTotal = rawItemTotalOf(c);
+      const itemTotal = +(afterItemDiscountOf(c) * discountRatio).toFixed(2);
+      const oTbl = orderTable(item);
+      if(!item.is_service && !item.ignore_stock) {
+        if(item.bundle_components && item.bundle_components.battery_id && item.bundle_components.cartridge_id) {
+          const bat = items.find(i => String(i.id) === String(item.bundle_components.battery_id));
+          const car = items.find(i => String(i.id) === String(item.bundle_components.cartridge_id));
+          if(!bat || !car) { alert('结账失败：套装零件找不到 ' + item.name); setSync('err','失败'); return false; }
+          tasks.push(gStockTask(bat, 'shop_qty', -c.qty, { kx: idx + 'b' }));
+          tasks.push(gStockTask(car, 'shop_qty', -c.qty, { kx: idx + 'c' }));
+        } else {
+          tasks.push(gStockTask(item, 'shop_qty', -c.qty, { kx: idx }));
+        }
+      }
+      const isK19 = (oTbl === 'g_orders');
+      const itemDiscountAmt = +(rawItemTotal - itemTotal).toFixed(4);
+      const insertPayload = isK19 ? {
+        customer: receiptCustomerName, item_id: item.id, item_name: item.name,
+        qty: c.qty, unit_price: getInstoreItemPricing(c).unitPrice || +(item.price||0),
+        cost_price: +(item.cost_price||0),
+        location: '门市', deduct_from: 'shop', status: 'instore',
+        total: itemTotal,
+        discount_amount: itemDiscountAmt,
+        pay_method: payMethod || 'paid_cash',
+        payment_method: payMethod || 'paid_cash',
+        source: 'instore',
+        paid_at: _checkoutTs,
+        business: item.business || 'A'
+      } : {
+        customer: receiptCustomerName, item_id: item.id, item_name: item.name,
+        qty: c.qty, unit_price: getInstoreItemPricing(c).unitPrice || +(item.price||0),
+        location: '门市', deduct_from: 'shop', status: 'instore',
+        total_price: itemTotal,
+        discount_amount: itemDiscountAmt,
+        payment_status: payMethod || 'paid_cash',
+        paid_at: _checkoutTs,
+        business: item.business || 'A'
+      };
+      const ck = oTbl + ':' + item.id;
+      const nth = nthCount[ck] || 0; nthCount[ck] = nth + 1;
+      tasks.push({ type: 'order_insert', k: 'order:' + idx, tbl: oTbl, payload: insertPayload, nth, name: item.name, stage: 'init' });
+      idx++;
+    }
+    // 赊账记录（失败只提示，不让已完成的销售看起来像失败）
+    if((payMethod === 'credit' || payMethod === 'credit_qr' || payMethod === 'credit_cash') && creditName) {
+      const debtItems = instoreCart.map(c=>c.item.name+' ×'+c.qty).join(', ');
+      const isK19debt = instoreCart.some(c => c.item.business === 'K19' || c.item._table === 'g_items');
+      tasks.push({ type: 'debt_insert', k: 'debt', soft: true, stage: 'init',
+        warn: '欠款未记录（' + creditName + ' RM' + total.toFixed(2) + '），请手动补记欠款',
+        tbl: isK19debt ? 'g_debtors' : 'debtors',
+        payload: { customer_name: creditName, name: creditName, amount: total, status: 'unpaid', note: debtItems, created_at: _checkoutTs } });
+    }
+    // 会员积分（可选）
+    if(_posPointsCustomer && _posPointsMode === 'earn') {
+      const pts = Math.floor(pointsEligibleTotal);
+      if(pts > 0) {
+        tasks.push({ type: 'points_insert', k: 'points', soft: true, stage: 'init',
+          warn: '积分未记录（' + _posPointsCustomer.name + ' +' + pts + ' 分），请手动补',
+          toast: '🎁 ' + _posPointsCustomer.name + ' +' + pts + ' 分',
+          payload: { customer_id: _posPointsCustomer.id, customer_name: _posPointsCustomer.name, delta: pts, reason: 'earn', checkout_ts: _checkoutTs,
+            note: `消费 RM${total.toFixed(2)}（其中计积分 RM${pointsEligibleTotal.toFixed(2)}）` } });
+      }
+    } else if(_posPointsCustomer && _posPointsMode === 'redeem' && _posRedeemConfirmed) {
+      tasks.push({ type: 'points_insert', k: 'points', soft: true, stage: 'init',
+        warn: '积分扣除未记录（' + _posPointsCustomer.name + ' -' + _posRedeemPoints + ' 分），请手动补',
+        toast: '🎁 ' + _posPointsCustomer.name + ' 用了 ' + _posRedeemPoints + ' 分',
+        payload: { customer_id: _posPointsCustomer.id, customer_name: _posPointsCustomer.name, delta: -_posRedeemPoints, reason: 'redeem', checkout_ts: _checkoutTs,
+          note: `兑换折扣 RM${_posRedeemAmt.toFixed(2)}` } });
+    }
+    j = { key: KEY, kind: 'checkout', v: 1, ts: _checkoutTs, startedAt: Date.now(), sig, cartSig, payMethod: payMethod || '',
+      label: '结账 RM' + total.toFixed(2), tasks, attempts: 0 };
+    jSave(KEY, j);
+  }
+
+  setSync('busy', '结账中...');
+  const res = await gExec(j);
+  if(!res.ok) {
+    setSync('err', res.touched ? '结账状态未确认' : '失败');
+    alert(gCheckoutFailMsg(res));
+    return false;
+  }
+  if(res.warnings.length) alert('结账已完成，但有以下项目没记录成功：\n' + res.warnings.join('\n'));
+  for(const t of j.tasks) { if(t.type === 'points_insert' && t.stage === 'done' && t.toast && !t.skipped) showPosToast(t.toast); }
+  gCheckoutUiReset();
+  try {
+    await loadItems();
+    await loadOrders();
+    renderDashboard();
+    renderInstoreHistory();
+    setTimeout(() => { loadOrders().then(() => { renderDashboard(); renderInstoreHistory(); }).catch(() => {}); }, 1500);
+  } catch(e) {
+    console.error('结账后刷新失败', e);
+    setSync('err', '画面刷新失败');
+    alert('结账已完成，画面刷新失败，请重新整理');
+    return true;
+  }
+  setSync('ok', payMethod === 'credit' ? '已记账 · ' + timeNow() : '结账成功 · ' + timeNow());
+  return true;
+}
+
+// ═══ 入库 ═══
+_gHooks.restock = (t) => {
+  if(t.type === 'stock' && t.stage === 'done' && t.cartId != null) restockCart = restockCart.filter(r => String(r.itemId) !== String(t.cartId));
+};
+async function confirmRestockG() {
+  if(!restockCart.length) return;
+  if(!guardOnline('入库')) return;
+  if(!gLockTry('restock')) return;
+  const btn = document.querySelector('button[onclick="confirmRestock()"]');
+  if(btn) btn.disabled = true;
+  try {
+    const loc = document.getElementById('restock-location').value;
+    const locName = loc === 'home' ? '家里' : '店里';
+    const field = loc === 'home' ? 'home_qty' : 'shop_qty';
+    const tasks = [];
+    for(const r of restockCart) {
+      const it = items.find(i => String(i.id) === String(r.itemId));
+      if(!it) continue;
+      tasks.push(gStockTask(it, field, r.qty, { grp: 'r' + r.itemId, cartId: String(r.itemId) }));
+    }
+    const total = tasks.length;
+    if(!total) { clearRestock(); return; }
+    const j = gReconcile('pos_inflight_restock', 'restock', '入库', tasks);
+    if(!j) return;
+    jSave(j.key, j);
+    setSync('busy', '进货中...');
+    const res = await gExec(j);
+    if(!res.ok) {
+      setSync('err', '进货状态未确认');
+      try { renderRestockCart(); } catch(e) {}
+      alert('进货状态未确认：' + gMsg(res.error) + '\n\n已成功的项目已从清单移除，没完成的还留在清单里。\n请先查看库存，再按一次「确认全部进货」：系统会先核对再补，不会重复入库。');
+      try { await loadItems(); } catch(e) {}
+      return;
+    }
+    setSync('ok', `已进货 ${total} 项 → ${locName} · ${timeNow()}`);
+    clearRestock();
+    try { await loadItems(); } catch(e) { setSync('err', '进货已完成，画面刷新失败，请重新整理'); }
+  } finally {
+    if(btn) btn.disabled = false;
+    gLockFree('restock');
+  }
+}
+
+// ═══ 家里→店里转移 ═══
+_gHooks.transfer = (t, j) => {
+  if(t.type !== 'stock' || t.stage !== 'done' || t.cartId == null || t.side !== 'shop') return;
+  transferCart = transferCart.filter(r => String(r.itemId) !== String(t.cartId));
+  const home = j.tasks.find(x => x.type === 'stock' && x.cartId === t.cartId && x.side === 'home');
+  j.histLines = j.histLines || [];
+  if(!j.histLines.some(h => String(h.item_id) === String(t.cartId))) {
+    j.histLines.push(Object.assign({}, t.meta, { home_before: home ? home.preQty : null, shop_before: t.preQty }));
+    jSave(j.key, j);
+  }
+};
+async function confirmTransferG() {
+  if(!transferCart.length) return;
+  if(!guardOnline('转移')) return;
+  if(!gLockTry('transfer')) return;
+  const btn = document.querySelector('button[onclick="confirmTransfer()"]');
+  if(btn) btn.disabled = true;
+  try {
+    const undoneCount = transferCart.filter(r => !r.done).length;
+    if(undoneCount > 0) {
+      const ok = confirm(`还有 ${undoneCount} 项还没打勾「✓ 已拿」，确定全部转移吗？`);
+      if(!ok) return;
+    }
+    const tasks = [];
+    for(const r of transferCart) {
+      const it = items.find(i => String(i.id) === String(r.itemId));
+      if(!it) continue;
+      const cartId = String(r.itemId);
+      tasks.push(gStockTask(it, 'home_qty', -r.qty, { grp: 't' + cartId, cartId, side: 'home' }));
+      tasks.push(gStockTask(it, 'shop_qty', r.qty, { grp: 't' + cartId, cartId, side: 'shop',
+        meta: { item_id: it.id, name: it.name, business: it.business, target_stock: it.target_stock ?? null, qty: r.qty, auto: !!r.auto } }));
+    }
+    tasks.push({ type: 'history', k: 'history', soft: true, stage: 'init', warn: '转移历史记录没写入（库存已转移完成，不影响库存）', supplier: supplierNeededList.slice() });
+    tasks.push({ type: 'draft_delete', k: 'draft', soft: true, stage: 'init', warn: '拣货草稿没清掉（不影响库存，可手动清除草稿）' });
+    const j = gReconcile('pos_inflight_transfer', 'transfer', '转移', tasks);
+    if(!j) return;
+    // 只对「还没开始扣」的项目验证家里库存；已送出过的项目家里库存可能已经是扣后的值
+    for(const r of transferCart) {
+      const it = items.find(i => String(i.id) === String(r.itemId));
+      if(!it) continue;
+      const ht = j.tasks.find(x => x.type === 'stock' && x.cartId === String(r.itemId) && x.side === 'home');
+      if(ht && ht.stage !== 'init') continue;
+      if(it.home_qty < r.qty) {
+        alert(`家里库存不足！\n"${it.name}" 家里只剩 ${it.home_qty} 个，无法转移 ${r.qty} 个`);
+        return;
+      }
+    }
+    jSave(j.key, j);
+    setSync('busy', '转移中...');
+    const cnt = transferCart.length;
+    const res = await gExec(j);
+    if(!res.ok) {
+      setSync('err', '转移状态未确认');
+      try { renderTransferCart(); scheduleSaveDraft(); } catch(e) {}
+      alert('转移状态未确认：' + gMsg(res.error) + '\n\n已完成的项目已从清单移除，没完成的还留在清单里。\n请先查看库存，再按一次「确认全部转移」：系统会先核对再补，不会重复转移。');
+      try { await loadItems(); } catch(e) {}
+      return;
+    }
+    if(res.warnings.length) alert('转移已完成，但有以下提示：\n' + res.warnings.join('\n'));
+    setSync('ok', `已转移 ${cnt} 项 家里→店里 · ${timeNow()}`);
+    transferCart = []; supplierNeededList = [];
+    renderTransferCart(); renderSupplierList();
+    document.getElementById('transfer-search').value = '';
+    document.getElementById('transfer-search-results').innerHTML = '';
+    document.getElementById('transfer-barcode').value = '';
+    try { await loadItems(); } catch(e) { setSync('err', '转移已完成，画面刷新失败，请重新整理'); }
+  } finally {
+    if(btn) btn.disabled = false;
+    gLockFree('transfer');
+  }
+}
+
+// ═══ 撤回 / 取消 / 删除订单项 ═══
+// 为什么选「先删除/标记订单、再还库存」：
+//  订单的「已删除/已取消」状态本身就是一个一次性的令牌——带条件的 delete/update 只会对「还没处理过的订单」生效并回传影响列数；
+//  重复点击或别台设备已处理过，则影响 0 列 → 不会再还库存。
+//  最坏情况变成「订单已删但库存还没还」（库存偏少，看得见、可由日誌『检查并完成』补回），
+//  而旧顺序（先还库存再删订单）最坏情况是「库存重复归还」（库存偏多，悄悄发生、很难发现）。
+const _gVoidKey = 'pos_inflight_void';
+function gVoidFail(res, what) {
+  setSync('err', what + '未全部完成');
+  alert(what + '未全部完成：' + gMsg(res.error) + '\n\n进度已记录，请先不要重复点击。\n接下来会弹出「检查并完成」窗口，可以让系统补完剩下的步骤。');
+  gShowInflightDialog();
+}
+async function voidInstoreSaleG(idsStr) {
+  if(!guardOnline('撤回')) return;
+  if(!gLockTry('orderedit')) return;
+  try {
+    if(!confirm('撤回这笔门市销售并归还库存？')) return;
+    const ids = idsStr.split(',').map(s => s.trim());
+    const tasks = [];
+    for(const id of ids) {
+      const o = orders.find(x => String(x.id) === String(id));
+      if(!o) continue;
+      const tbl = gOrderTbl(o);
+      const dk = 'del:' + tbl + ':' + o.id;
+      tasks.push({ type: 'order_delete', k: dk, tbl, id: o.id, grp: 'o' + o.id, stage: 'init' });
+      tasks.push(...gRestoreTasks(o, 'o' + o.id, dk));
+      tasks.push({ type: 'points_reverse', k: 'pts:' + o.id, grp: 'o' + o.id, dep: dk, soft: true, paid_at: o.paid_at || null, stage: 'init', warn: '积分撤回未完成（订单 ' + (o.item_name||o.id) + '），请手动核对积分' });
+      const payM = o.pay_method || o.payment_method || o.payment_status || '';
+      if(payM && payM.includes('credit')) {
+        tasks.push({ type: 'debt_delete', k: 'debt:' + o.id, grp: 'o' + o.id, dep: dk, soft: true, tbl: (o.business==='K19') ? 'g_debtors' : 'debtors',
+          oTime: new Date(o.created_at).getTime(), stage: 'init', warn: '欠款记录没删除（订单 ' + (o.item_name||o.id) + '），请到欠款页手动核对' });
+      }
+    }
+    if(!tasks.length) return;
+    const j = gReconcile(_gVoidKey, 'void', '撤回', tasks);
+    if(!j) return;
+    jSave(j.key, j);
+    setSync('busy', '撤回中...');
+    const res = await gExec(j);
+    try { await loadOrders(); await loadDebtors(); renderDashboard(); renderInstoreHistory(); } catch(e) { console.error(e); }
+    if(!res.ok) { gVoidFail(res, '撤回'); return; }
+    if(res.warnings.length) alert('撤回已完成，但有以下提示：\n' + res.warnings.join('\n'));
+    setSync('ok', '已撤回 · ' + timeNow());
+  } finally { gLockFree('orderedit'); }
+}
+async function voidOrderSaleG(idsStr) {
+  if(!guardOnline('撤回')) return;
+  if(!gLockTry('orderedit')) return;
+  try {
+    if(!confirm('撤回这笔订单记录并归还库存？')) return;
+    const ids = idsStr.split(',').map(s => s.trim());
+    const tasks = [];
+    for(const id of ids) {
+      const o = orders.find(x => String(x.id) === String(id));
+      if(!o) continue;
+      const tbl = gOrderTbl(o);
+      const dk = 'del:' + tbl + ':' + o.id;
+      tasks.push({ type: 'order_delete', k: dk, tbl, id: o.id, grp: 'o' + o.id, stage: 'init' });
+      tasks.push(...gRestoreTasks(o, 'o' + o.id, dk));
+      tasks.push({ type: 'points_reverse', k: 'pts:' + o.id, grp: 'o' + o.id, dep: dk, soft: true, paid_at: o.paid_at || null, stage: 'init', warn: '积分撤回未完成（订单 ' + (o.item_name||o.id) + '），请手动核对积分' });
+      if(!o.is_delivery_fee) {
+        const oTime = new Date(o.paid_at||o.created_at).getTime();
+        const feeRow = orders.find(f => f.is_delivery_fee && f.customer === o.customer &&
+          Math.abs(new Date(f.paid_at||f.created_at).getTime() - oTime) < 600000);
+        if(feeRow) tasks.push({ type: 'order_delete', k: 'del:' + tbl + ':' + feeRow.id, tbl, id: feeRow.id, grp: 'o' + o.id, dep: dk, soft: true, stage: 'init', warn: '运费记录没删除，请手动核对' });
+      }
+    }
+    if(!tasks.length) return;
+    const j = gReconcile(_gVoidKey, 'void', '撤回', tasks);
+    if(!j) return;
+    jSave(j.key, j);
+    setSync('busy', '撤回中...');
+    const res = await gExec(j);
+    try { await loadItems(); await loadOrders(); } catch(e) { console.error(e); }
+    if(!res.ok) { gVoidFail(res, '撤回'); return; }
+    if(res.warnings.length) alert('撤回已完成，但有以下提示：\n' + res.warnings.join('\n'));
+    setSync('ok', '已撤回 · ' + timeNow());
+  } finally { gLockFree('orderedit'); }
+}
+async function cancelGroupG(idsStr) {
+  if(!guardOnline('取消订单')) return;
+  if(!gLockTry('orderedit')) return;
+  try {
+    const ids = idsStr.split(',');
+    if(!confirm('取消这笔订单并归还所有库存？')) return;
+    const tasks = [];
+    for(const id of ids) {
+      const o = orders.find(x => x.id == id);
+      if(!o) continue;
+      const tbl = gOrderTbl(o);
+      const mk = 'mark:' + tbl + ':' + o.id;
+      tasks.push({ type: 'order_mark', k: mk, tbl, id: o.id, grp: 'o' + o.id, stage: 'init' });
+      tasks.push(...gRestoreTasks(o, 'o' + o.id, mk));
+      tasks.push({ type: 'points_reverse', k: 'pts:' + o.id, grp: 'o' + o.id, dep: mk, soft: true, paid_at: o.paid_at || null, stage: 'init', warn: '积分撤回未完成，请手动核对积分' });
+    }
+    if(!tasks.length) return;
+    setSync('busy', '取消中...');
+    const j = gReconcile(_gVoidKey, 'void', '取消订单', tasks);
+    if(!j) return;
+    jSave(j.key, j);
+    const res = await gExec(j);
+    try { await loadItems(); await loadOrders(); } catch(e) { console.error(e); }
+    if(!res.ok) { gVoidFail(res, '取消'); return; }
+    if(res.warnings.length) alert('取消已完成，但有以下提示：\n' + res.warnings.join('\n'));
+    setSync('ok', '已取消 · ' + timeNow());
+  } finally { gLockFree('orderedit'); }
+}
+async function removeOrderItemG(orderId, gKey) {
+  if(!guardOnline('删除订单项')) return;
+  if(!gLockTry('orderedit')) return;
+  try {
+    if(!confirm('删除这个商品？')) return;
+    const g = window._pendingGroups[gKey];
+    if(!g) return;
+    const o = g.orders.find(x => String(x.id) === String(orderId));
+    const tbl = gOrderTbl(o);
+    const dk = 'del:' + tbl + ':' + orderId;
+    const tasks = [{ type: 'order_delete', k: dk, tbl, id: orderId, grp: 'o' + orderId, stage: 'init' }];
+    if(o) {
+      tasks.push(...gRestoreTasks(o, 'o' + orderId, dk));
+      tasks.push({ type: 'points_reverse', k: 'pts:' + orderId, grp: 'o' + orderId, dep: dk, soft: true, paid_at: o.paid_at || null, stage: 'init', warn: '积分撤回未完成，请手动核对积分' });
+    }
+    const j = gReconcile(_gVoidKey, 'void', '删除订单项', tasks);
+    if(!j) return;
+    jSave(j.key, j);
+    const res = await gExec(j);
+    const delTask = j.tasks.find(t => t.k === dk);
+    if(delTask && delTask.stage === 'done') { // 订单确实已删（或早已不存在）→ 画面同步
+      g.orders = g.orders.filter(x => String(x.id) !== String(orderId));
+      window._pendingGroups[gKey] = g;
+      const li = document.querySelector(`#pg-items-${gKey} li input[onchange*="${orderId}"]`)?.closest('li');
+      if(li) li.remove();
+      try { refreshPendingTotal(gKey); } catch(e) {}
+    }
+    try { await loadItems(); } catch(e) { console.error(e); }
+    if(!res.ok) { gVoidFail(res, '删除'); return; }
+    if(res.warnings.length) alert('已删除，但有以下提示：\n' + res.warnings.join('\n'));
+  } finally { gLockFree('orderedit'); }
+}
+
+// ═══ 未完成日誌的提示窗（页面载入时、或结账被旧日誌挡住时出现）═══
+const _gKinds = {
+  pos_inflight_checkout: { kind: 'checkout', lock: 'checkout', name: '结账' },
+  pos_inflight_restock:  { kind: 'restock',  lock: 'restock',  name: '入库' },
+  pos_inflight_transfer: { kind: 'transfer', lock: 'transfer', name: '转移' },
+  pos_inflight_void:     { kind: 'void',     lock: 'orderedit', name: '撤回/取消' }
+};
+const _gStageName = { init: '未开始', attempted: '已送出·结果未确认', done: '已完成' };
+function gTaskLabel(t) {
+  const n = t.name || '';
+  switch(t.type) {
+    case 'stock': return '库存 ' + n + ' ' + (t.delta > 0 ? '+' : '') + t.delta + (t.field === 'home_qty' ? '（家里）' : '（店里）');
+    case 'order_insert': return '订单 ' + n;
+    case 'debt_insert': return '欠款记录';
+    case 'points_insert': return '积分记录';
+    case 'order_delete': return '删除订单';
+    case 'order_mark': return '取消订单';
+    case 'points_reverse': return '撤回积分';
+    case 'debt_delete': return '删除欠款';
+    case 'history': return '转移历史';
+    case 'draft_delete': return '清草稿';
+  }
+  return t.type;
+}
+function gShowInflightDialog() {
+  const present = Object.keys(_gKinds).map(k => ({ key: k, j: jGet(k) })).filter(x => x.j && x.j.tasks);
+  let box = document.getElementById('pos-inflight-dialog');
+  if(!present.length) { if(box) box.remove(); return; }
+  if(!box) {
+    box = document.createElement('div');
+    box.id = 'pos-inflight-dialog';
+    box.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:12px;';
+    document.body.appendChild(box);
+  }
+  const cards = present.map(({ key, j }) => {
+    const meta = _gKinds[key];
+    const when = j.startedAt ? new Date(j.startedAt).toLocaleString('zh-CN') : '';
+    const rows = j.tasks.map(t => `<div style="font-size:12px;padding:2px 0;color:${t.stage==='done'?'#1e6641':t.stage==='attempted'?'#b9770e':'#555'}">· ${gEsc(gTaskLabel(t))}：${_gStageName[t.stage]||t.stage}</div>`).join('');
+    return `<div style="border:2px solid #c0392b;border-radius:12px;padding:12px;margin-bottom:10px;background:#fff">
+      <div style="font-weight:800;font-size:15px;color:#c0392b">上一笔${gEsc(meta.name)}可能未完成（${gEsc(when)}）</div>
+      <div style="font-size:12px;color:#555;margin:4px 0 6px">${gEsc(j.label||'')}　请先查看销售记录/库存。系统不会自动重送。</div>
+      <div style="max-height:150px;overflow:auto;margin-bottom:8px">${rows}</div>
+      <div style="display:flex;gap:8px">
+        <button data-act="resume" data-key="${key}" style="flex:2;padding:11px;border:none;border-radius:10px;background:#1e6641;color:#fff;font-weight:700;font-size:14px">检查并完成</button>
+        <button data-act="clear" data-key="${key}" style="flex:2;padding:11px;border:1px solid #999;border-radius:10px;background:#fff;color:#333;font-weight:700;font-size:14px">已确认无误，清除</button>
+      </div></div>`;
+  }).join('');
+  box.innerHTML = `<div style="background:#f6f6f6;border-radius:14px;padding:14px;width:100%;max-width:440px;max-height:92vh;overflow:auto">
+    ${cards}
+    <button data-act="close" style="width:100%;padding:10px;border:none;border-radius:10px;background:#ddd;color:#333;font-size:13px">稍后处理</button></div>`;
+  box.querySelectorAll('button[data-act]').forEach(b => {
+    b.onclick = async () => {
+      const act = b.dataset.act, key = b.dataset.key;
+      if(act === 'close') { box.remove(); return; }
+      if(act === 'clear') {
+        if(!confirm('确定已核对过、这笔不需要再补了吗？清除后系统将不再记得这笔的进度。')) return;
+        jClear(key); gShowInflightDialog(); return;
+      }
+      b.disabled = true; b.textContent = '处理中...';
+      await gResumeJournal(key);
+      gShowInflightDialog();
+    };
+  });
+}
+async function gResumeJournal(key) {
+  const meta = _gKinds[key];
+  const j = jGet(key);
+  if(!meta || !j) return;
+  if(!guardOnline(meta.name)) return;
+  if(!gLockTry(meta.lock)) return;
+  try {
+    setSync('busy', '检查并完成中...');
+    try { await loadItems(); } catch(e) {}
+    const res = await gExec(j);
+    if(!res.ok) {
+      setSync('err', '仍未完成');
+      alert('还没能完成：' + gMsg(res.error) + (res.touched ? '\n进度已保留，可再试一次，或核对后选「已确认无误，清除」。' : ''));
+      return;
+    }
+    if(meta.kind === 'checkout') {
+      for(const t of j.tasks) { if(t.type === 'points_insert' && t.stage === 'done' && t.toast && !t.skipped) guardToast(t.toast); }
+      const curSig = JSON.stringify(instoreCart.map(c => [String(c.item.id), +c.qty, +(c.itemDiscount) || 0]));
+      if(instoreCart.length && curSig === j.cartSig) gCheckoutUiReset(); // 画面上那车就是这笔 → 清掉，避免再按一次
+      else if(instoreCart.length) alert('上一笔结账已补完。注意：现在购物车里的商品是另一份清单，如果里面有刚补完那笔的商品，请先移除，避免重复结账。');
+    }
+    if(meta.kind === 'restock') { try { renderRestockCart(); } catch(e) {} }
+    if(meta.kind === 'transfer') { try { renderTransferCart(); } catch(e) {} }
+    if(res.warnings.length) alert('已补完，但有以下提示：\n' + res.warnings.join('\n'));
+    try { await loadItems(); await loadOrders(); renderDashboard(); renderInstoreHistory(); } catch(e) { console.error(e); }
+    setSync('ok', '已补完 · ' + timeNow());
+    guardToast('✅ 已检查并补完');
+  } finally { gLockFree(meta.lock); }
+}
+function gCheckInflightOnLoad() {
+  if(!POS_GUARD) return;
+  try { gShowInflightDialog(); } catch(e) { console.error(e); }
+}
+// POS_GUARD END
 
 // 撤回积分：如果这笔订单当初有算过积分（赚分或折抵扣分，用结账时的精确时间戳 checkout_ts 对应），
 // 都要对称地还原——赚的分要扣回去，折抵用掉的分要还回来。
@@ -3454,11 +4371,24 @@ async function saveBulkEdit() {
   if(shop !== '') update.shop_qty = +shop;
   setSync('busy','批量更新中...');
   closeBulkEdit();
+  const bulkFailed = [];
   for(const key of selectedIds) {
     const idx = key.lastIndexOf('_');
     const bkTbl = key.slice(0, idx);
     const rawId = key.slice(idx + 1);
-    await sb.from(bkTbl).update(update).eq('id', rawId);
+    if(POS_GUARD) {
+      const { error: bkErr } = await sb.from(bkTbl).update(update).eq('id', rawId);
+      if(bkErr) bulkFailed.push(rawId + '：' + (bkErr.message || '未知错误'));
+    } else {
+      await sb.from(bkTbl).update(update).eq('id', rawId);
+    }
+  }
+  if(POS_GUARD && bulkFailed.length) {
+    // 失败的项目保持勾选，方便再按一次重试（批量设定是绝对值，重复执行结果相同）
+    setSync('err', '批量更新有 ' + bulkFailed.length + ' 项失败');
+    alert('批量更新有 ' + bulkFailed.length + ' 项失败（没有显示成功）：\n' + bulkFailed.slice(0, 8).join('\n') + '\n\n其余项目可能已更新，请重新整理后核对。');
+    try { await loadItems(); } catch(e) {}
+    return;
   }
   selectedIds.clear();
   await loadItems();
@@ -3734,6 +4664,12 @@ function onBarcodeTyped(val) {
 
 // ── ORDER ──────────────────────────────────────────────────────────
 async function addOrder() {
+  if(!POS_GUARD) return addOrderCore();
+  if(!guardOnline('下单')) return;
+  if(!gLockTry('addorder')) return;
+  try { return await addOrderCore(); } finally { gLockFree('addorder'); }
+}
+async function addOrderCore() {
   const customer = document.getElementById('o-customer').value.trim();
   if(!customer) { alert('请输入顾客名或电话'); return; }
   if(!cart.length) { alert('购物车是空的，请先扫描商品'); return; }
@@ -3796,13 +4732,19 @@ async function addOrder() {
     const bundleItemFinalTotals = cart._bundleItemFinalTotals || new Map();
     const baseItemTotal = getCartItemPricing(c).totalPrice;
     const itemTotal = bundleItemFinalTotals.has(item.id) ? bundleItemFinalTotals.get(item.id) : baseItemTotal;
-    await sb.from(oTbl).insert({
+    const { error: addOrdErr } = await sb.from(oTbl).insert({
       customer, item_id: item.id, item_name: item.name,
       qty: c.qty, location: loc, deduct_from: deduct, status: 'pending',
       total_price: itemTotal, is_delivery: _orderType === 'delivery',
       payment_status: _payStatus,
       business: item.business || 'A'
     });
+    if(POS_GUARD && addOrdErr) {
+      setSync('err', '下单状态未确认');
+      alert('订单保存未确认：' + item.name + ' — ' + (addOrdErr.message || '未知错误') + '\n\n这个商品的库存可能已经扣了。请先到订单列表确认，不要直接重复下单。');
+      try { await loadItems(); await loadOrders(); } catch(e) {}
+      return;
+    }
   }
 
   document.getElementById('o-customer').value='';
@@ -3817,6 +4759,10 @@ async function addOrder() {
 
 // ── VOID / REFUND ──────────────────────────────────────────────────
 async function voidInstoreSale(idsStr) {
+  return POS_GUARD ? voidInstoreSaleG(idsStr) : voidInstoreSaleLegacy(idsStr);
+}
+// 旧版（POS_GUARD=0 时使用，内容保持原样）
+async function voidInstoreSaleLegacy(idsStr) {
   if(!confirm('撤回这笔门市销售并归还库存？')) return;
   const ids = idsStr.split(',').map(s=>s.trim());
   setSync('busy','撤回中...');
@@ -3845,6 +4791,10 @@ async function voidInstoreSale(idsStr) {
 }
 
 async function voidOrderSale(idsStr) {
+  return POS_GUARD ? voidOrderSaleG(idsStr) : voidOrderSaleLegacy(idsStr);
+}
+// 旧版（POS_GUARD=0 时使用，内容保持原样）
+async function voidOrderSaleLegacy(idsStr) {
   if(!confirm('撤回这笔订单记录并归还库存？')) return;
   const ids = idsStr.split(',').map(s=>s.trim());
   setSync('busy','撤回中...');
@@ -4197,6 +5147,10 @@ function renderInstoreCart() {
 }
 
 async function instoreCheckout(payMethod, creditName, discountAmt) {
+  return POS_GUARD ? instoreCheckoutG(payMethod, creditName, discountAmt) : instoreCheckoutLegacy(payMethod, creditName, discountAmt);
+}
+// 旧版（POS_GUARD=0 时使用，内容保持原样）
+async function instoreCheckoutLegacy(payMethod, creditName, discountAmt) {
   if(!instoreCart.length) { alert('购物车是空的，请先扫描商品'); return; }
 
   // 结账时如果选了顾客（不管是要给积分还是用积分折抵），收据上就显示那位顾客的名字；
@@ -5035,12 +5989,31 @@ async function updateOrderItemQty(orderId, gKey, val) {
   // Update order record
   const qtyOrd = orders.find(x=>String(x.id)===String(orderId));
   const qtyTbl = (qtyOrd && qtyOrd.business==='K19') ? 'g_orders' : 'orders';
-  await sb.from(qtyTbl).update({ qty: newQty, total_price: newTotal }).eq('id', orderId);
+  if(POS_GUARD) {
+    const { error: qtyErr } = await sb.from(qtyTbl).update({ qty: newQty, total_price: newTotal }).eq('id', orderId);
+    if(qtyErr) {
+      alert('数量更新失败（订单与库存都没有改动，或结果未确认，请重新整理核对）：' + qtyErr.message);
+      setSync('err', '数量更新失败');
+      const qtyInp2 = document.querySelector('#pg-items-' + gKey + ' input[onchange*="updateOrderItemQty(\'' + orderId + '\'"]');
+      if(qtyInp2) qtyInp2.value = o.qty;
+      return;
+    }
+  } else {
+    await sb.from(qtyTbl).update({ qty: newQty, total_price: newTotal }).eq('id', orderId);
+  }
 
   // Adjust stock by the difference（服务/不扣库存商品跳过，结账时本来就没扣）
   if(item && !skipStock) {
     const field = o.deduct_from === 'shop' ? 'shop_qty' : 'home_qty';
-    await adjustStockAtomic(item, field, -diff);
+    if(POS_GUARD) {
+      try { await adjustStockAtomic(item, field, -diff); }
+      catch(stockErr) {
+        alert('订单数量已改成 ' + newQty + '，但库存没有同步调整（' + (stockErr.message || '未知错误') + '）。\n请到库存页手动把「' + item.name + '」' + (o.deduct_from === 'shop' ? '店里' : '家里') + '库存' + (diff > 0 ? '减少 ' : '增加 ') + Math.abs(diff) + '。');
+        setSync('err', '库存未同步');
+      }
+    } else {
+      await adjustStockAtomic(item, field, -diff);
+    }
   }
 
   o.qty = newQty;
@@ -5067,6 +6040,10 @@ async function onPendingBarcodeInput(gKey, val) {
 }
 
 async function removeOrderItem(orderId, gKey) {
+  return POS_GUARD ? removeOrderItemG(orderId, gKey) : removeOrderItemLegacy(orderId, gKey);
+}
+// 旧版（POS_GUARD=0 时使用，内容保持原样）
+async function removeOrderItemLegacy(orderId, gKey) {
   if(!confirm('删除这个商品？')) return;
   const g = window._pendingGroups[gKey];
   if(!g) return;
@@ -5131,7 +6108,15 @@ async function addItemToPending(gKey, itemId) {
   // Deduct stock（服务/不扣库存商品跳过）
   if(!skipStock) {
     const field = deduct === 'shop' ? 'shop_qty' : 'home_qty';
-    await adjustStockAtomic(item, field, -1);
+    if(POS_GUARD) {
+      try { await adjustStockAtomic(item, field, -1); }
+      catch(stockErr) {
+        alert('商品已加入订单，但库存没有扣到（' + (stockErr.message || '未知错误') + '）。\n请到库存页手动把「' + item.name + '」' + (deduct === 'shop' ? '店里' : '家里') + '库存减少 1。');
+        setSync('err', '库存未同步');
+      }
+    } else {
+      await adjustStockAtomic(item, field, -1);
+    }
   }
 
   g.orders.push(data);
@@ -5246,6 +6231,10 @@ async function collectGroup(idsStr, payMethod, gKey) {
 }
 
 async function cancelGroup(idsStr) {
+  return POS_GUARD ? cancelGroupG(idsStr) : cancelGroupLegacy(idsStr);
+}
+// 旧版（POS_GUARD=0 时使用，内容保持原样）
+async function cancelGroupLegacy(idsStr) {
   const ids = idsStr.split(',');
   if(!confirm('取消这笔订单并归还所有库存？')) return;
   setSync('busy','取消中...');
@@ -6082,6 +7071,10 @@ function clearRestock() {
 }
 
 async function confirmRestock() {
+  return POS_GUARD ? confirmRestockG() : confirmRestockLegacy();
+}
+// 旧版（POS_GUARD=0 时使用，内容保持原样）
+async function confirmRestockLegacy() {
   if(!restockCart.length) return;
   const loc = document.getElementById('restock-location').value;
   const locName = loc === 'home' ? '家里' : '店里';
@@ -8153,6 +9146,10 @@ async function loadDraftIfAny() {
 }
 
 async function confirmTransfer() {
+  return POS_GUARD ? confirmTransferG() : confirmTransferLegacy();
+}
+// 旧版（POS_GUARD=0 时使用，内容保持原样）
+async function confirmTransferLegacy() {
   if(!transferCart.length) return;
   const undoneCount = transferCart.filter(r => !r.done).length;
   if(undoneCount > 0) {
@@ -8983,6 +9980,10 @@ async function posCheckout(method) {
   if(method === 'credit') {
     openCreditModal();
     return;
+  }
+  if(POS_GUARD) {
+    if(!guardOnline('结账')) return;
+    if(_gLocks.checkout) { guardToast('处理中，请稍候'); return; }
   }
   const qrBtn = document.getElementById('pos-pay-qr');
   const cashBtn = document.getElementById('pos-pay-cash');
@@ -10843,6 +11844,10 @@ async function confirmCredit() {
   const sel = document.getElementById('credit-customer-select');
   const name = sel ? sel.value : '';
   if(!name) { alert('请选择顾客'); return; }
+  if(POS_GUARD) {
+    if(!guardOnline('结账')) return;
+    if(_gLocks.checkout) { guardToast('处理中，请稍候'); return; }
+  }
   document.getElementById('credit-modal').style.display='none';
   const creditBtn = document.getElementById('pos-pay-credit');
   if(creditBtn) creditBtn.disabled = true;
