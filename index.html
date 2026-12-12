@@ -3557,7 +3557,8 @@ async function confirmTransferG() {
   if(!guardOnline('转移')) return;
   if(!gLockTry('transfer')) return;
   const btn = document.querySelector('button[onclick="confirmTransfer()"]');
-  if(btn) btn.disabled = true;
+  const _btnHtml = btn ? btn.innerHTML : '';
+  if(btn) { btn.disabled = true; btn.innerHTML = '⏳ 转移中，请稍等，不要重复点击…'; }
   try {
     const undoneCount = transferCart.filter(r => !r.done).length;
     if(undoneCount > 0) {
@@ -3608,7 +3609,7 @@ async function confirmTransferG() {
     document.getElementById('transfer-barcode').value = '';
     try { await loadItems(); } catch(e) { setSync('err', '转移已完成，画面刷新失败，请重新整理'); }
   } finally {
-    if(btn) btn.disabled = false;
+    if(btn) { btn.disabled = false; btn.innerHTML = _btnHtml; }
     gLockFree('transfer');
   }
 }
