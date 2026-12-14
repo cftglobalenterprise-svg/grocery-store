@@ -3257,6 +3257,41 @@ async function gRunRpcStock(t, j) {
   for(const s of t.sub) await gRunStock(s, j);
   t.stage = 'done'; jSave(j.key, j);
 }
+// 资料库错误讯息里的商品编号换成商品名，比较看得懂
+function gNameIds(msg, lines) {
+  let m = String(msg || '');
+  for(const l of (lines || [])) {
+    const it = items.find(i => String(i.id) === String(l.id));
+    if(it) m = m.split('商品 ' + l.id + ' ').join('「' + it.name + '」').split('商品 ' + l.id + '（').join('「' + it.name + '」（');
+  }
+  return m;
+}
+// 家里→店里调货交给 pos_transfer 一次做完（扣家里、加店里、写历史、清草稿）。
+// 资料库还没有函数：什么都没送出 → 抛出 rpcFallback，由 confirmTransferG 改用第一段做法。
+async function gRunRpcTransfer(t, j) {
+  if(t.stage === 'done') return;
+  const wasAttempted = t.stage === 'attempted';
+  t.stage = 'attempted'; jSave(j.key, j);
+  const { data, error } = await sb.rpc('pos_transfer', { p_op_id: t.op_id, p_lines: t.lines, p_supplier: t.supplier || [] });
+  if(error) {
+    if(gRpcMissing(error)) {
+      if(wasAttempted) throw gErr('上次送出的转移状态未确认，资料库保护函数现在却找不到。请先核对库存。', { ambiguous: true });
+      t.stage = 'init'; jSave(j.key, j);
+      throw gErr('资料库还没有转移函数', { rpcFallback: true });
+    }
+    if(error.code) {
+      if(!wasAttempted) { t.stage = 'init'; jSave(j.key, j); }
+      throw gErr('转移没有写入：' + gNameIds(gMsg(error), t.lines));
+    }
+    throw gErr('转移结果未确认（网络问题）：' + gMsg(error), { unconfirmed: true });
+  }
+  for(const l of ((data && data.lines) || [])) {
+    gLocalSync({ tbl: l.tbl, id: l.id, field: 'home_qty' }, +l.home_after);
+    gLocalSync({ tbl: l.tbl, id: l.id, field: 'shop_qty' }, +l.shop_after);
+  }
+  t.stage = 'done'; jSave(j.key, j);
+}
+
 // 建一个「整批库存加减」任务：同样的清单 → 同样的 k，重试时沿用同一个 op_id
 function gRpcStockTask(lines, label, extra) {
   const ls = lines.map(l => ({ tbl: itemTable(l.item), id: String(l.item.id), field: l.field, qty: +l.qty }));
@@ -3281,6 +3316,7 @@ async function gRunTask(t, j) {
     case 'history': return gRunHistory(t, j);
     case 'draft_delete': return gRunDraftDelete(t, j);
     case 'rpc_stock': return gRunRpcStock(t, j);
+    case 'rpc_transfer': return gRunRpcTransfer(t, j);
   }
   throw gErr('未知任务类型 ' + t.type);
 }
@@ -3659,6 +3695,11 @@ async function submitQuickRestockG() {
 
 // ═══ 家里→店里转移 ═══
 _gHooks.transfer = (t, j) => {
+  if(t.type === 'rpc_transfer' && t.stage === 'done') {
+    const ids = t.lines.map(l => String(l.id));
+    transferCart = transferCart.filter(r => !ids.includes(String(r.itemId)));
+    return;
+  }
   if(t.type !== 'stock' || t.stage !== 'done' || t.cartId == null || t.side !== 'shop') return;
   transferCart = transferCart.filter(r => String(r.itemId) !== String(t.cartId));
   const home = j.tasks.find(x => x.type === 'stock' && x.cartId === t.cartId && x.side === 'home');
@@ -3668,7 +3709,8 @@ _gHooks.transfer = (t, j) => {
     jSave(j.key, j);
   }
 };
-async function confirmTransferG() {
+let _gRpcTransferMissing = false;
+async function confirmTransferG(skipAsk) {
   if(!transferCart.length) return;
   if(!guardOnline('转移')) return;
   if(!gLockTry('transfer')) return;
@@ -3677,27 +3719,43 @@ async function confirmTransferG() {
   if(btn) { btn.disabled = true; btn.innerHTML = '⏳ 转移中，请稍等，不要重复点击…'; }
   try {
     const undoneCount = transferCart.filter(r => !r.done).length;
-    if(undoneCount > 0) {
+    if(undoneCount > 0 && !skipAsk) {
       const ok = confirm(`还有 ${undoneCount} 项还没打勾「✓ 已拿」，确定全部转移吗？`);
       if(!ok) return;
     }
+    const useRpc = POS_RPC && !_gRpcTransferMissing;
     const tasks = [];
+    const rpcLines = [];
     for(const r of transferCart) {
       const it = items.find(i => String(i.id) === String(r.itemId));
       if(!it) continue;
       const cartId = String(r.itemId);
+      if(useRpc) {
+        rpcLines.push({ tbl: itemTable(it), id: String(it.id), qty: +r.qty,
+          meta: { item_id: it.id, name: it.name, business: it.business, target_stock: it.target_stock ?? null, qty: r.qty, auto: !!r.auto } });
+        continue;
+      }
       tasks.push(gStockTask(it, 'home_qty', -r.qty, { grp: 't' + cartId, cartId, side: 'home' }));
       tasks.push(gStockTask(it, 'shop_qty', r.qty, { grp: 't' + cartId, cartId, side: 'shop',
         meta: { item_id: it.id, name: it.name, business: it.business, target_stock: it.target_stock ?? null, qty: r.qty, auto: !!r.auto } }));
     }
-    tasks.push({ type: 'history', k: 'history', soft: true, stage: 'init', warn: '转移历史记录没写入（库存已转移完成，不影响库存）', supplier: supplierNeededList.slice() });
-    tasks.push({ type: 'draft_delete', k: 'draft', soft: true, stage: 'init', warn: '拣货草稿没清掉（不影响库存，可手动清除草稿）' });
+    if(useRpc) {
+      const sig = rpcLines.map(l => l.tbl + ':' + l.id + ':' + l.qty).join('|');
+      tasks.push({ type: 'rpc_transfer', k: 'rpcx:' + sig, op_id: gNewOpId(), lines: rpcLines,
+        supplier: supplierNeededList.slice(), name: '转移 ' + rpcLines.length + ' 项（整批）', stage: 'init' });
+    } else {
+      tasks.push({ type: 'history', k: 'history', soft: true, stage: 'init', warn: '转移历史记录没写入（库存已转移完成，不影响库存）', supplier: supplierNeededList.slice() });
+      tasks.push({ type: 'draft_delete', k: 'draft', soft: true, stage: 'init', warn: '拣货草稿没清掉（不影响库存，可手动清除草稿）' });
+    }
     const j = gReconcile('pos_inflight_transfer', 'transfer', '转移', tasks);
     if(!j) return;
+    // 整批送出过（结果未确认）→ 家里库存可能已是扣后的值，不再用本机数字检查，交给资料库判断
+    const rpcSent = j.tasks.some(x => x.type === 'rpc_transfer' && x.stage !== 'init');
     // 只对「还没开始扣」的项目验证家里库存；已送出过的项目家里库存可能已经是扣后的值
     for(const r of transferCart) {
       const it = items.find(i => String(i.id) === String(r.itemId));
       if(!it) continue;
+      if(rpcSent) break;
       const ht = j.tasks.find(x => x.type === 'stock' && x.cartId === String(r.itemId) && x.side === 'home');
       if(ht && ht.stage !== 'init') continue;
       if(it.home_qty < r.qty) {
@@ -3709,6 +3767,19 @@ async function confirmTransferG() {
     setSync('busy', '转移中...');
     const cnt = transferCart.length;
     const res = await gExec(j);
+    if(!res.ok && res.error && res.error.rpcFallback) {
+      // 资料库还没跑第 3 段 SQL：这次什么都没送出，改用第一段做法再做一次
+      _gRpcTransferMissing = true;
+      gLockFree('transfer');
+      if(btn) { btn.disabled = false; btn.innerHTML = _btnHtml; }
+      return confirmTransferG(true);
+    }
+    if(!res.ok && !res.touched) {
+      setSync('err', '转移失败');
+      alert(gMsg(res.error) + '\n\n这次没有改到任何库存，清单还在，可以改好后再按一次。');
+      try { await loadItems(); } catch(e) {}
+      return;
+    }
     if(!res.ok) {
       setSync('err', '转移状态未确认');
       try { renderTransferCart(); scheduleSaveDraft(); } catch(e) {}
@@ -3893,6 +3964,7 @@ function gTaskLabel(t) {
     case 'history': return '转移历史';
     case 'draft_delete': return '清草稿';
     case 'rpc_stock': return n || '库存（整批）';
+    case 'rpc_transfer': return n || '转移（整批）';
   }
   return t.type;
 }
