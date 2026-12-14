@@ -11500,7 +11500,7 @@ async function loadCustomerPoints() {
     (data||[]).forEach(row => {
       const cid = row.customer_id;
       sumMap[cid] = (sumMap[cid]||0) + (+row.delta||0);
-      if(row.reason === 'earn') {
+      if(row.reason === 'earn' || (row.reason === 'manual' && (+row.delta||0) > 0)) {
         const t = new Date(row.created_at).getTime();
         if(!lastEarnMap[cid] || t > lastEarnMap[cid]) lastEarnMap[cid] = t;
       }
@@ -12094,13 +12094,14 @@ async function saveManualPointsAdjust() {
   const c = customers.find(x=>String(x.id)===String(_editingCustomerId));
   if(!c) return;
   try {
-    await sb.from('customer_points_ledger').insert({
+    const { error: insErr } = await sb.from('customer_points_ledger').insert({
       customer_id: c.id,
       customer_name: c.name,
       delta,
       reason: 'manual',
       note: reason
     });
+    if(insErr) throw insErr;
     _customerPointsLoaded = false;
     await loadCustomerPoints();
     document.getElementById('cust-points-current').textContent = (customerPointsMap[c.id]||0) + ' 分';
