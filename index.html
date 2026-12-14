@@ -2860,6 +2860,11 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 // 紧急关闭：在浏览器 console 执行  localStorage.setItem('posGuard','0')  然后重新整理页面 → 立刻退回旧行为。
 // 重新开启：localStorage.removeItem('posGuard')  再重新整理。
 const POS_GUARD = (() => { try { return localStorage.getItem('posGuard') !== '0'; } catch(e) { return true; } })();
+// ── POS_RPC 开关（第二段：资料库层保护）────────────────────────────
+// 开启时，入库／批量进货改成「一个操作编号 + 资料库函数一次做完」（pos_stock_adjust）。
+// 资料库还没建好函数时会自动退回第一段的做法，所以先上线前端、后跑 SQL 也不会坏。
+// 紧急关闭：localStorage.setItem('posRpc','0') 再重新整理；重新开启：localStorage.removeItem('posRpc')。
+const POS_RPC = POS_GUARD && (() => { try { return localStorage.getItem('posRpc') !== '0'; } catch(e) { return true; } })();
 
 // 给每个 Supabase 请求加逾时：写入 20 秒、读取 45 秒。逾时＝「结果未确认」（请求可能已在伺服器端生效），
 // 不是「确定失败」，后面的防重复逻辑会用读回验证来处理。realtime(WebSocket)不走 fetch，不受影响。
@@ -3210,6 +3215,59 @@ async function gRunDraftDelete(t, j) {
   t.stage = 'done'; jSave(j.key, j);
   if(error) throw gErr(gMsg(error));
 }
+// ── 第二段：资料库函数（RPC）──
+function gNewOpId() {
+  try { if(crypto && crypto.randomUUID) return crypto.randomUUID(); } catch(e) {}
+  const h = [];
+  for(let i = 0; i < 16; i++) h.push(Math.floor(Math.random() * 256));
+  h[6] = (h[6] & 0x0f) | 0x40; h[8] = (h[8] & 0x3f) | 0x80;
+  const x = h.map(b => b.toString(16).padStart(2, '0')).join('');
+  return x.slice(0,8) + '-' + x.slice(8,12) + '-' + x.slice(12,16) + '-' + x.slice(16,20) + '-' + x.slice(20);
+}
+// 资料库里还没有这个函数（还没跑 SQL）
+function gRpcMissing(error) {
+  const c = String((error && error.code) || '');
+  const m = String((error && error.message) || '');
+  return c === 'PGRST202' || c === '42883' || /could not find the function/i.test(m);
+}
+// 一组库存加减交给 pos_stock_adjust 一次做完。同一个 op_id 重送只会生效一次。
+// 资料库还没有函数时，改用第一段的逐项写法（t.sub，带读回核对）。
+async function gRunRpcStock(t, j) {
+  if(t.stage === 'done') return;
+  if(!t.fallback) {
+    const wasAttempted = t.stage === 'attempted';
+    t.stage = 'attempted'; t.rpcSent = true; jSave(j.key, j);
+    const { data, error } = await sb.rpc('pos_stock_adjust', { p_op_id: t.op_id, p_lines: t.lines, p_label: t.label || '入库' });
+    if(error) {
+      if(gRpcMissing(error)) {
+        if(wasAttempted) throw gErr('上次送出的进货状态未确认，资料库保护函数现在却找不到。请先核对库存。', { ambiguous: true });
+        t.fallback = true; t.stage = 'init'; t.rpcSent = false; jSave(j.key, j);
+        return gRunRpcStock(t, j);
+      }
+      if(error.code) { // 资料库明确拒绝：整笔已退回，什么都没改，可以直接再按一次
+        if(!wasAttempted) { t.stage = 'init'; t.rpcSent = false; jSave(j.key, j); }
+        throw gErr('进货没有写入：' + gMsg(error));
+      }
+      throw gErr('进货结果未确认（网络问题）：' + gMsg(error), { unconfirmed: true });
+    }
+    for(const l of ((data && data.lines) || [])) gLocalSync({ tbl: l.tbl, id: l.id, field: l.field }, +l.after);
+    t.stage = 'done'; t.already = !!(data && data.already_done); jSave(j.key, j);
+    return;
+  }
+  for(const s of t.sub) await gRunStock(s, j);
+  t.stage = 'done'; jSave(j.key, j);
+}
+// 建一个「整批库存加减」任务：同样的清单 → 同样的 k，重试时沿用同一个 op_id
+function gRpcStockTask(lines, label, extra) {
+  const ls = lines.map(l => ({ tbl: itemTable(l.item), id: String(l.item.id), field: l.field, qty: +l.qty }));
+  const sig = ls.map(l => l.tbl + ':' + l.id + ':' + l.field + ':' + l.qty).join('|');
+  return Object.assign({
+    type: 'rpc_stock', k: 'rpc:' + sig, op_id: gNewOpId(), label, lines: ls, stage: 'init',
+    name: label + ' ' + ls.length + ' 项',
+    sub: lines.map(l => gStockTask(l.item, l.field, +l.qty))
+  }, extra || {});
+}
+
 async function gRunTask(t, j) {
   switch(t.type) {
     case 'stock': return gRunStock(t, j);
@@ -3222,6 +3280,7 @@ async function gRunTask(t, j) {
     case 'debt_delete': return gRunDebtDelete(t, j);
     case 'history': return gRunHistory(t, j);
     case 'draft_delete': return gRunDraftDelete(t, j);
+    case 'rpc_stock': return gRunRpcStock(t, j);
   }
   throw gErr('未知任务类型 ' + t.type);
 }
@@ -3501,6 +3560,7 @@ async function gCheckoutInner(payMethod, creditName, discountAmt) {
 // ═══ 入库 ═══
 _gHooks.restock = (t) => {
   if(t.type === 'stock' && t.stage === 'done' && t.cartId != null) restockCart = restockCart.filter(r => String(r.itemId) !== String(t.cartId));
+  if(t.type === 'rpc_stock' && t.stage === 'done' && t.cartIds) restockCart = restockCart.filter(r => !t.cartIds.includes(String(r.itemId)));
 };
 async function confirmRestockG() {
   if(!restockCart.length) return;
@@ -3513,12 +3573,15 @@ async function confirmRestockG() {
     const locName = loc === 'home' ? '家里' : '店里';
     const field = loc === 'home' ? 'home_qty' : 'shop_qty';
     const tasks = [];
+    const rpcLines = [];
     for(const r of restockCart) {
       const it = items.find(i => String(i.id) === String(r.itemId));
       if(!it) continue;
-      tasks.push(gStockTask(it, field, r.qty, { grp: 'r' + r.itemId, cartId: String(r.itemId) }));
+      if(POS_RPC) rpcLines.push({ item: it, field, qty: r.qty });
+      else tasks.push(gStockTask(it, field, r.qty, { grp: 'r' + r.itemId, cartId: String(r.itemId) }));
     }
-    const total = tasks.length;
+    if(POS_RPC && rpcLines.length) tasks.push(gRpcStockTask(rpcLines, '入库', { cartIds: rpcLines.map(l => String(l.item.id)) }));
+    const total = POS_RPC ? rpcLines.length : tasks.length;
     if(!total) { clearRestock(); return; }
     const j = gReconcile('pos_inflight_restock', 'restock', '入库', tasks);
     if(!j) return;
@@ -3538,6 +3601,59 @@ async function confirmRestockG() {
   } finally {
     if(btn) btn.disabled = false;
     gLockFree('restock');
+  }
+}
+
+// ═══ 批量进货（快速进货窗）═══
+// 以前逐项写、没有日誌：逾时后再按会重复加库存。现在整批进一个日誌：
+// POS_RPC 开 → 资料库一次做完；资料库还没函数 → 逐项写 + 读回核对。重按都不会重复加。
+async function submitQuickRestockG() {
+  if(qrBusy) return;
+  const ids = Object.keys(qrQty);
+  if(!ids.length) { alert('还没有填任何数量'); return; }
+  if(!guardOnline('进货')) return;
+  if(!gLockTry('quickrestock')) return;
+  const btn = document.getElementById('qr-submit');
+  qrBusy = true;
+  if(btn) { btn.disabled = true; btn.textContent = '⏳ 进货中，请不要重复点击…'; }
+  try {
+    const loc = document.getElementById('qr-location').value;
+    const locName = loc === 'home' ? '家里' : '店里';
+    const field = loc === 'home' ? 'home_qty' : 'shop_qty';
+    const lines = [];
+    for(const id of ids) {
+      const it = items.find(x => String(x.id) === String(id));
+      if(!it) { delete qrQty[id]; continue; }
+      lines.push({ item: it, field, qty: +qrQty[id] });
+    }
+    if(!lines.length) return;
+    const tasks = POS_RPC
+      ? [gRpcStockTask(lines, '批量进货')]
+      : lines.map(l => gStockTask(l.item, l.field, l.qty));
+    const j = gReconcile('pos_inflight_quickrestock', 'quickrestock', '批量进货', tasks);
+    if(!j) return;
+    jSave(j.key, j);
+    setSync('busy', '批量进货中...');
+    const res = await gExec(j);
+    if(!res.ok) {
+      setSync('err', res.touched ? '进货状态未确认' : '进货失败');
+      alert(res.touched
+        ? '进货状态未确认：' + gMsg(res.error) + '\n\n数量都还留在清单里。网络恢复后直接再按一次「全部进货」：系统会先核对，不会重复加库存。'
+        : '进货没有写入：' + gMsg(res.error) + '\n数量都还留在清单里，可以直接再按一次。');
+      try { await loadItems(); } catch(e) {}
+      return;
+    }
+    const ok = lines.length;
+    setSync('ok', `已进货 ${ok} 项 → ${locName} · ${timeNow()}`);
+    qrQty = {};
+    document.getElementById('quick-restock-modal').classList.remove('open');
+    document.body.classList.remove('modal-open');
+    if(typeof showPosToast === 'function') showPosToast(`✅ 已进货 ${ok} 项 → ${locName}`);
+    try { await loadItems(); } catch(e) { setSync('err', '进货已完成，画面刷新失败，请重新整理'); }
+  } finally {
+    qrBusy = false;
+    if(btn) { btn.disabled = false; btn.textContent = '✅ 全部进货'; }
+    gLockFree('quickrestock');
   }
 }
 
@@ -3758,6 +3874,7 @@ async function removeOrderItemG(orderId, gKey) {
 const _gKinds = {
   pos_inflight_checkout: { kind: 'checkout', lock: 'checkout', name: '结账' },
   pos_inflight_restock:  { kind: 'restock',  lock: 'restock',  name: '入库' },
+  pos_inflight_quickrestock: { kind: 'quickrestock', lock: 'quickrestock', name: '批量进货' },
   pos_inflight_transfer: { kind: 'transfer', lock: 'transfer', name: '转移' },
   pos_inflight_void:     { kind: 'void',     lock: 'orderedit', name: '撤回/取消' }
 };
@@ -3775,6 +3892,7 @@ function gTaskLabel(t) {
     case 'debt_delete': return '删除欠款';
     case 'history': return '转移历史';
     case 'draft_delete': return '清草稿';
+    case 'rpc_stock': return n || '库存（整批）';
   }
   return t.type;
 }
@@ -3840,6 +3958,13 @@ async function gResumeJournal(key) {
       else if(instoreCart.length) alert('上一笔结账已补完。注意：现在购物车里的商品是另一份清单，如果里面有刚补完那笔的商品，请先移除，避免重复结账。');
     }
     if(meta.kind === 'restock') { try { renderRestockCart(); } catch(e) {} }
+    if(meta.kind === 'quickrestock') {
+      // 补完的那批数量如果还在快速进货窗里，清掉，避免再按一次
+      const t = j.tasks.find(x => x.type === 'rpc_stock');
+      const done = t ? t.lines.map(l => l.id) : j.tasks.filter(x => x.type === 'stock').map(x => String(x.id));
+      done.forEach(id => { delete qrQty[id]; });
+      try { renderQuickRestockList(); updateQuickRestockSummary(); } catch(e) {}
+    }
     if(meta.kind === 'transfer') { try { renderTransferCart(); } catch(e) {} }
     if(res.warnings.length) alert('已补完，但有以下提示：\n' + res.warnings.join('\n'));
     try { await loadItems(); await loadOrders(); renderDashboard(); renderInstoreHistory(); } catch(e) { console.error(e); }
@@ -7212,6 +7337,7 @@ function clearQuickRestock() {
 }
 
 async function submitQuickRestock() {
+  if(POS_GUARD) return submitQuickRestockG();
   if(qrBusy) return;
   const ids = Object.keys(qrQty);
   if(!ids.length) { alert('还没有填任何数量'); return; }
