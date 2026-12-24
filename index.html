@@ -2865,6 +2865,11 @@ const POS_GUARD = (() => { try { return localStorage.getItem('posGuard') !== '0'
 // 资料库还没建好函数时会自动退回第一段的做法，所以先上线前端、后跑 SQL 也不会坏。
 // 紧急关闭：localStorage.setItem('posRpc','0') 再重新整理；重新开启：localStorage.removeItem('posRpc')。
 const POS_RPC = POS_GUARD && (() => { try { return localStorage.getItem('posRpc') !== '0'; } catch(e) { return true; } })();
+// ── POS_OFFLINE 开关（离线开单）────────────────────────────────────
+// 开启时：断网也能结账，单子先存在这台设备，回网自动上传（资料库函数 pos_checkout，同一编号只算一次）。
+// 紧急关闭：localStorage.setItem('posOffline','0') 再重新整理 → 退回第一段的结账做法（断网不能结账）。
+// 关掉离线快取（service worker）：localStorage.setItem('posSW','0') 再重新整理两次。
+const POS_OFFLINE = POS_RPC && (() => { try { return localStorage.getItem('posOffline') !== '0'; } catch(e) { return true; } })();
 
 // 给每个 Supabase 请求加逾时：写入 20 秒、读取 45 秒。逾时＝「结果未确认」（请求可能已在伺服器端生效），
 // 不是「确定失败」，后面的防重复逻辑会用读回验证来处理。realtime(WebSocket)不走 fetch，不受影响。
@@ -2924,16 +2929,49 @@ function setSync(state, msg) {
   document.getElementById('sync-msg').textContent = msg;
 }
 
+let _initShown = false, _initRealtime = false;
+function gInitShowApp() {
+  if(_initShown) return;
+  _initShown = true;
+  document.getElementById('loading').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  setPayStatus('unpaid'); // set initial button state
+  setTimeout(gCheckInflightOnLoad, 800); // 发现上次没完成的结账/入库/转移/撤回 → 弹出「检查并完成」提示
+}
+function gInitRealtime() { if(_initRealtime) return; _initRealtime = true; subscribeRealtime(); }
+function gInitOfflineBoot() {
+  if(_initShown) return true;
+  if(!gOffBootFromCache()) return false;
+  gInitRealtime();
+  gInitShowApp();
+  setSync('err', '离线模式 · 用本机资料');
+  gOffUpdateBar();
+  return true;
+}
 async function init() {
+  // 离线模式：没网马上用本机资料开机；网络很慢的话 6 秒后先用本机资料，网络载入完成再自动换成最新的
+  let bootTimer = null;
+  if(POS_OFFLINE) bootTimer = setTimeout(gInitOfflineBoot, navigator.onLine === false ? 0 : 6000);
   try {
     await Promise.all([loadItems(), loadOrders(), loadBundleRules(), loadPnlExpenses(), loadDebtors()]);
-    subscribeRealtime();
-    document.getElementById('loading').style.display = 'none';
-    document.getElementById('app').style.display = 'flex';
+    clearTimeout(bootTimer);
+    const wasCache = _offBootedFromCache;
+    _offBootedFromCache = false;
+    gInitRealtime();
+    gInitShowApp();
     setSync('ok','已同步');
-    setPayStatus('unpaid'); // set initial button state
-    setTimeout(gCheckInflightOnLoad, 800); // 发现上次没完成的结账/入库/转移/撤回 → 弹出「检查并完成」提示
+    if(wasCache) { try { renderPosCats(); renderPosGrid(); updatePosCartUI(); } catch(e) {} }
+    if(POS_OFFLINE) setTimeout(() => gOffOnline('init'), 1000);
   } catch(e) {
+    clearTimeout(bootTimer);
+    if(POS_OFFLINE) {
+      _offLastNetFail = Date.now();
+      // setTimeout：等整个脚本跑完（customers 等变数宣告好）再用本机资料
+      setTimeout(() => {
+        if(!gInitOfflineBoot()) document.getElementById('loading').querySelector('p').textContent = '连接失败，这台设备也还没有存过离线资料。请连上网络后刷新页面';
+      }, 0);
+      return;
+    }
     document.getElementById('loading').querySelector('p').textContent = '连接失败，请刷新页面';
   }
 }
@@ -2949,6 +2987,7 @@ async function loadItems() {
   const aItems = (resA.data || []).map(x => ({ ...x, business: x.business || 'A', _table: 'items' }));
   const kItems = (resK.data || []).map(x => ({ ...x, business: x.business || 'K19', _table: 'g_items' }));
   items = [...aItems, ...kItems];
+  gOffAfterItemsLoaded(aItems, kItems, !resK.error); // 离线模式：存一份到本机，并扣掉本机还没上传的单
   _catDropdownsDirty = true; // 商品数据变了，下次画库存列表时需要重建分类下拉选单
   // 只有真的在库存管理页面上的时候，才重画这几百行清单——
   // 不然分店随便调一下库存，所有设备不管在看哪一页都会被迫重绘一次，很卡。
@@ -3006,10 +3045,12 @@ function gLockTry(name) {
 function gLockFree(name) { _gLocks[name] = false; }
 function guardOnline(what) {
   if(!POS_GUARD) return true;
+  if(POS_OFFLINE && what === '结账') return true; // 离线模式：断网也能结账（存本机，回网上传）
   if(typeof navigator !== 'undefined' && navigator.onLine === false) { guardToast('离线中，请勿' + what); return false; }
   return true;
 }
 function gSetupOfflineBanner() {
+  if(POS_OFFLINE) return; // 离线模式有自己的条（gOffUpdateBar）
   let bar = document.getElementById('pos-offline-bar');
   if(!bar) {
     bar = document.createElement('div');
@@ -3436,14 +3477,26 @@ async function gCheckoutInner(payMethod, creditName, discountAmt) {
   });
   let j = jGet(KEY);
   if(j && j.sig !== sig) { setSync('err', '有未完成的结账'); gShowInflightDialog(); return false; }
+  _gLastCheckoutQueued = false;
 
   setSync('busy', '检查库存...');
-  try { await loadItems(); }
-  catch(e) {
-    setSync('err', '失败');
-    alert('无法连线，尚未扣库存、尚未记录任何订单。\n请检查网络后再试。\n' + gMsg(e));
-    return false;
+  // 离线模式：没网或 5 秒内抓不到最新库存 → 用本机库存（stale），单子存本机，回网再上传
+  const useOffline = POS_OFFLINE && !j;
+  let stale = false;
+  if(useOffline && navigator.onLine === false) stale = true;
+  else {
+    try { await (useOffline ? gOffWithTimeout(loadItems(), 5000) : loadItems()); }
+    catch(e) {
+      if(useOffline) { stale = true; _offLastNetFail = Date.now(); gOffUpdateBar(); }
+      else {
+        setSync('err', '失败');
+        alert('无法连线，尚未扣库存、尚未记录任何订单。\n请检查网络后再试。\n' + gMsg(e));
+        return false;
+      }
+    }
   }
+  const shortList = [];
+  const stockShort = (msg) => { if(stale) { shortList.push(msg); return false; } alert(msg); setSync('ok',''); return true; };
 
   if(!j) {
     // 全新结账：先用最新库存检查（与旧版相同）
@@ -3454,19 +3507,19 @@ async function gCheckoutInner(payMethod, creditName, discountAmt) {
         const bat = items.find(i => String(i.id) === String(item.bundle_components.battery_id));
         const car = items.find(i => String(i.id) === String(item.bundle_components.cartridge_id));
         if(!item.ignore_stock && (!bat || bat.shop_qty < c.qty)) {
-          alert('店里库存不足！\n套装零件 "' + (bat?bat.name:'Battery') + '" 只剩 ' + (bat?bat.shop_qty:0) + ' 个，套装需要 ' + c.qty + ' 个');
-          setSync('ok',''); return false;
+          if(stockShort('店里库存不足！\n套装零件 "' + (bat?bat.name:'Battery') + '" 只剩 ' + (bat?bat.shop_qty:0) + ' 个，套装需要 ' + c.qty + ' 个')) return false;
         }
         if(!item.ignore_stock && (!car || car.shop_qty < c.qty)) {
-          alert('店里库存不足！\n套装零件 "' + (car?car.name:'Cartridge') + '" 只剩 ' + (car?car.shop_qty:0) + ' 个，套装需要 ' + c.qty + ' 个');
-          setSync('ok',''); return false;
+          if(stockShort('店里库存不足！\n套装零件 "' + (car?car.name:'Cartridge') + '" 只剩 ' + (car?car.shop_qty:0) + ' 个，套装需要 ' + c.qty + ' 个')) return false;
         }
       } else {
         if(!item.is_service && !item.ignore_stock && item.shop_qty < c.qty) {
-          alert('店里库存不足！\n"' + item.name + '" 只剩 ' + item.shop_qty + ' 个\n（可能已被预留给其他订单）');
-          setSync('ok',''); return false;
+          if(stockShort('店里库存不足！\n"' + item.name + '" 只剩 ' + item.shop_qty + ' 个\n（可能已被预留给其他订单）')) return false;
         }
       }
+    }
+    if(shortList.length) {
+      if(!confirm('现在没有网络，用的是本机记录的库存（可能不准）：\n\n' + shortList.join('\n\n') + '\n\n货真的在手上、要照卖吗？\n确定＝照卖（回网后库存可能变负数，要核对）；取消＝先不卖')) { setSync('ok',''); return false; }
     }
     // 建构交易计划（金额计算与旧版完全相同）
     const { savings: checkoutSavings, itemFinalTotals: checkoutFinalTotals } = applyBundleRulesToCart(instoreCart);
@@ -3564,6 +3617,12 @@ async function gCheckoutInner(payMethod, creditName, discountAmt) {
     }
     j = { key: KEY, kind: 'checkout', v: 1, ts: _checkoutTs, startedAt: Date.now(), sig, cartSig, payMethod: payMethod || '',
       label: '结账 RM' + total.toFixed(2), tasks, attempts: 0 };
+    if(useOffline) {
+      // 离线模式：整笔交给 pos_checkout（有网马上送，没网存本机）
+      const r = await gOffCheckout(j, stale, { creditName });
+      if(r !== 'legacy') return r;
+      // 'legacy'：资料库还没有 pos_checkout（还没跑第 4 段 SQL）→ 在线时照第一段做法继续
+    }
     jSave(KEY, j);
   }
 
@@ -3592,6 +3651,415 @@ async function gCheckoutInner(payMethod, creditName, discountAmt) {
   setSync('ok', payMethod === 'credit' ? '已记账 · ' + timeNow() : '结账成功 · ' + timeNow());
   return true;
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// POS_OFFLINE BEGIN —— 离线开单：店里断网也能结账，回网自动补上传
+//
+//  · 每一笔结账先变成一张「本机单」（有唯一编号 op_id），存进这台设备的 localStorage。
+//  · 有网：马上送给资料库函数 pos_checkout，一口气扣库存＋写订单＋欠款＋积分。
+//  · 没网／网络卡：单子留在本机，画面照常清空可以开下一单；上面的条会显示「X 单未同步」。
+//  · WiFi 回来（或每 20 秒）自动补上传。同一个编号重送，资料库只会算一次，不会重复扣货。
+//  · 本机显示的库存 = 伺服器最新库存 − 本机还没上传的单。
+//  · 离线时不能做：入库、调货、订单页、撤回（这些还是要有网）。
+//  · 紧急关闭离线模式：localStorage.setItem('posOffline','0') 再重新整理（退回第一段的结账做法）。
+// ═══════════════════════════════════════════════════════════════════
+const OFF_QKEY = 'pos_offline_queue_v1';
+const OFF_CACHE_ITEMS = 'pos_cache_items_v1';
+const OFF_CACHE_RULES = 'pos_cache_bundle_rules_v1';
+const OFF_CACHE_CUST = 'pos_cache_customers_v1';
+let _posCheckoutReady = null;   // null=还不知道；true=资料库有 pos_checkout；false=还没跑第 4 段 SQL
+let _offBootedFromCache = false; // 开机时没网，用的是本机存的旧资料
+let _offCacheAt = 0;
+let _offSyncing = false;
+let _offLastNetFail = 0;
+let _offMemQ = [];
+let _offStoreWarned = false;
+let _gLastCheckoutQueued = false;
+
+// ── 本机单的存取（每次都从 localStorage 读，避免两个分页互相盖掉）──
+function gOffQueue() {
+  if(!POS_OFFLINE) return [];
+  try {
+    const s = localStorage.getItem(OFF_QKEY);
+    if(s) { const a = JSON.parse(s); if(Array.isArray(a)) return a; }
+    else if(!_offMemQ.length) return [];
+  } catch(e) {}
+  return _offMemQ.slice();
+}
+function gOffSave(q) {
+  _offMemQ = q.slice();
+  try {
+    if(q.length) localStorage.setItem(OFF_QKEY, JSON.stringify(q));
+    else localStorage.removeItem(OFF_QKEY);
+  } catch(e) {
+    console.error('[POS_OFFLINE] 存本机单失败', e);
+    if(!_offStoreWarned) { _offStoreWarned = true; alert('⚠️ 这台设备的储存空间不够，离线单没办法存进去。\n请先不要关掉或重新整理这个页面，等有网让它上传。'); }
+  }
+}
+function gOffMutate(fn) { const q = gOffQueue(); fn(q); gOffSave(q); return q; }
+function gOffRemove(opId) { gOffMutate(q => { const i = q.findIndex(e => e.op_id === opId); if(i >= 0) q.splice(i, 1); }); }
+function gOffPatch(opId, patch) { gOffMutate(q => { const e = q.find(x => x.op_id === opId); if(e) Object.assign(e, patch); }); }
+
+// ── 本机库存显示：把还没上传的单从库存里扣掉 ──
+function gOffApplyStock(args, sign) {
+  for(const l of ((args && args.p_stock) || [])) {
+    const f = l.field || 'shop_qty';
+    const it = items.find(i => String(i.id) === String(l.id) && itemTable(i) === l.tbl);
+    if(it) it[f] = +(it[f] || 0) - sign * (+l.qty || 0);
+  }
+}
+// 订单里已经看得到这个编号 → 资料库那笔已经整笔做完（结账函数要么全做、要么都不做），本机单可以移除
+function gOffPruneCommitted() {
+  if(!POS_OFFLINE || !orders || !orders.length) return 0;
+  const seen = new Set(orders.filter(o => o.op_id).map(o => String(o.op_id)));
+  if(!seen.size) return 0;
+  let n = 0;
+  gOffMutate(q => { for(let i = q.length - 1; i >= 0; i--) if(seen.has(String(q[i].op_id))) { q.splice(i, 1); n++; } });
+  return n;
+}
+// loadItems() 拿到伺服器资料后呼叫：先存一份给离线用（存的是原始数字），再扣掉本机未上传的单
+function gOffAfterItemsLoaded(aItems, kItems, kOk) {
+  if(!POS_OFFLINE) return;
+  if(kOk !== false) try { localStorage.setItem(OFF_CACHE_ITEMS, JSON.stringify({ at: Date.now(), a: aItems, k: kItems })); }
+  catch(e) { console.warn('[POS_OFFLINE] 商品资料存本机失败', e); }
+  _offCacheAt = Date.now();
+  for(const e of gOffQueue()) gOffApplyStock(e.args, 1);
+}
+function gOffCacheSave(key, data) {
+  if(!POS_OFFLINE) return;
+  try { localStorage.setItem(key, JSON.stringify(data || [])); } catch(e) { console.warn('[POS_OFFLINE] 存本机失败', key, e); }
+}
+// 开机连不到网络：用上次存的商品、套餐规则、顾客名单
+function gOffBootFromCache() {
+  if(!POS_OFFLINE) return false;
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(OFF_CACHE_ITEMS) || 'null'); } catch(e) {}
+  if(!c || !Array.isArray(c.a)) return false;
+  if(!items.length) {
+    items = [...c.a, ...(c.k || [])];
+    _catDropdownsDirty = true;
+    for(const e of gOffQueue()) gOffApplyStock(e.args, 1);
+  }
+  try { if(!bundleRules.length) bundleRules = JSON.parse(localStorage.getItem(OFF_CACHE_RULES) || '[]') || []; } catch(e) {}
+  try { if(!customers.length) customers = JSON.parse(localStorage.getItem(OFF_CACHE_CUST) || '[]') || []; } catch(e) {}
+  _offBootedFromCache = true;
+  _offCacheAt = c.at || 0;
+  try { renderPosCats(); renderPosGrid(); updatePosCartUI(); } catch(e) {}
+  return true;
+}
+
+function gOffWithTimeout(p, ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(gErr('逾时', { unconfirmed: true })), ms);
+    p.then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+  });
+}
+async function gOffRpc(args, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await sb.rpc('pos_checkout', args).abortSignal(ctl.signal); }
+  catch(e) { return { data: null, error: { message: gMsg(e), code: '' } }; }
+  finally { clearTimeout(t); }
+}
+// ok / missing(还没跑 SQL) / rejected(资料库明确拒绝，整笔退回) / network(结果未确认，之后再送)
+function gOffClassify(error) {
+  if(!error) return 'ok';
+  if(gRpcMissing(error)) return 'missing';
+  const c = String(error.code || '');
+  if(!c) return 'network';
+  if(/^(PGRST00|08|40|53|57)/.test(c)) return 'network'; // 资料库暂时连不上／太忙／逾时：可以再送
+  return 'rejected';
+}
+async function gOffProbe() {
+  // 用空编号叫一次：函数存在会回「缺少操作编号」，什么都不会写入
+  const { error } = await gOffRpc({ p_op_id: null, p_stock: [], p_orders: [] }, 10000);
+  const k = gOffClassify(error);
+  if(k === 'missing') _posCheckoutReady = false;
+  else if(k === 'rejected' || k === 'ok') _posCheckoutReady = true;
+  return _posCheckoutReady;
+}
+async function gOffSend(e, allowNeg, ms) {
+  gOffPatch(e.op_id, { sent: (e.sent || 0) + 1, lastTry: Date.now() });
+  e.sent = (e.sent || 0) + 1;
+  const args = Object.assign({}, e.args, { p_op_id: e.op_id, p_allow_negative: !!allowNeg });
+  const { data, error } = await gOffRpc(args, ms);
+  const kind = gOffClassify(error);
+  if(kind === 'network') _offLastNetFail = Date.now();
+  if(kind === 'ok') { _offLastNetFail = 0; _posCheckoutReady = true; }
+  return { kind, data, msg: error ? gMsg(error) : '' };
+}
+
+// 把结账计划（第一段的任务清单）打包成一张本机单
+function gOffEntryFromJournal(j, info) {
+  const args = { p_stock: [], p_orders: [], p_debt: null, p_points: null, p_label: j.label || '结账' };
+  const lines = [];
+  for(const t of j.tasks) {
+    if(t.type === 'stock') args.p_stock.push({ tbl: t.tbl, id: String(t.id), field: t.field, qty: -t.delta });
+    else if(t.type === 'order_insert') {
+      args.p_orders.push({ tbl: t.tbl, row: Object.assign({}, t.payload, { created_at: j.ts }) });
+      lines.push({ name: t.payload.item_name, qty: t.payload.qty, total: +(t.payload.total_price != null ? t.payload.total_price : t.payload.total) || 0 });
+    }
+    else if(t.type === 'debt_insert') args.p_debt = { tbl: t.tbl, row: t.payload };
+    else if(t.type === 'points_insert') args.p_points = t.payload;
+  }
+  const pts = j.tasks.find(t => t.type === 'points_insert');
+  return {
+    op_id: gNewOpId(), ts: j.ts, createdAt: Date.now(), label: j.label || '结账',
+    total: lines.reduce((s, l) => s + l.total, 0), payMethod: j.payMethod || '',
+    creditName: (info && info.creditName) || '', pointsToast: pts ? pts.toast : '',
+    lines, args, sent: 0, failed: false, lastError: ''
+  };
+}
+
+// 结账（由 gCheckoutInner 呼叫）。回传 true＝已收款（已上传或已存本机）；false＝没卖成，购物车保留；
+// 'legacy'＝资料库还没有 pos_checkout，在线时退回第一段做法。
+async function gOffCheckout(j, stale, info) {
+  _gLastCheckoutQueued = false;
+  const online = !stale && navigator.onLine !== false;
+  if(online && _posCheckoutReady === false) return 'legacy';
+  const entry = gOffEntryFromJournal(j, info);
+  gOffMutate(q => q.push(entry));
+  gOffApplyStock(entry.args, 1);
+  if(online) {
+    setSync('busy', '结账中...');
+    const r = await gOffSend(entry, false, 10000);
+    if(r.kind === 'ok') {
+      gOffRemove(entry.op_id);
+      if(entry.pointsToast) showPosToast(entry.pointsToast);
+      gCheckoutUiReset();
+      gOffUpdateBar();
+      try {
+        await loadItems();
+        await loadOrders();
+        renderDashboard();
+        renderInstoreHistory();
+        setTimeout(() => { loadOrders().then(() => { renderDashboard(); renderInstoreHistory(); }).catch(() => {}); }, 1500);
+        setSync('ok', (j.payMethod === 'credit' ? '已记账 · ' : '结账成功 · ') + timeNow());
+      } catch(e) {
+        setSync('ok', '结账成功（画面稍后更新）');
+      }
+      return true;
+    }
+    if(r.kind === 'missing' || r.kind === 'rejected') {
+      // 资料库什么都没改 → 撤掉这张本机单
+      gOffRemove(entry.op_id);
+      gOffApplyStock(entry.args, -1);
+      if(r.kind === 'missing') { _posCheckoutReady = false; return 'legacy'; }
+      setSync('err', '失败');
+      alert('结账没有完成（没扣库存、没记订单）：\n' + gNameIds(r.msg, entry.args.p_stock) + '\n\n购物车已保留，可以改好再按一次。');
+      return false;
+    }
+    // network：结果未确认，留在本机，等一下用同一个编号再送（不会重复）
+  }
+  _gLastCheckoutQueued = true;
+  gCheckoutUiReset();
+  renderInstoreHistory();
+  gOffUpdateBar();
+  setSync('err', '离线 · ' + gOffQueue().length + ' 单存在本机');
+  setTimeout(() => gOffSync('after-checkout'), 3000);
+  return true;
+}
+
+// 补上传所有本机单（一单一单送，网络断了就停，等下次）
+async function gOffSync(reason) {
+  if(!POS_OFFLINE || _offSyncing) return;
+  if(navigator.onLine === false) { gOffUpdateBar(); return; }
+  const todo = gOffQueue().filter(e => !e.failed);
+  if(!todo.length) { gOffUpdateBar(); return; }
+  _offSyncing = true; gOffUpdateBar();
+  let ok = 0, failedNow = 0;
+  const negs = [];
+  try {
+    if(_posCheckoutReady !== true) {
+      await gOffProbe();
+      if(_posCheckoutReady !== true) return;
+    }
+    for(const e of todo) {
+      if(!gOffQueue().some(x => x.op_id === e.op_id)) continue; // 别的分页已经传好
+      setSync('busy', '上传离线单 ' + (ok + 1) + '/' + todo.length + '...');
+      const r = await gOffSend(e, true, 20000);
+      if(r.kind === 'ok') {
+        gOffRemove(e.op_id); ok++;
+        for(const n of ((r.data && r.data.negative) || [])) negs.push(n);
+        continue;
+      }
+      if(r.kind === 'missing') { _posCheckoutReady = false; gOffPatch(e.op_id, { lastError: '资料库还没更新（要先跑第 4 段 SQL）' }); break; }
+      if(r.kind === 'rejected') { gOffPatch(e.op_id, { failed: true, lastError: gNameIds(r.msg, e.args.p_stock) }); failedNow++; continue; }
+      gOffPatch(e.op_id, { lastError: '网络不稳，等一下再传' });
+      break;
+    }
+  } finally {
+    _offSyncing = false;
+    gOffUpdateBar();
+  }
+  if(ok) {
+    showPosToast('✅ ' + ok + ' 单离线销售已上传');
+    try { await loadItems(); await loadOrders(); renderDashboard(); renderInstoreHistory(); } catch(e) {}
+    setSync('ok', '离线单已上传 · ' + timeNow());
+  } else if(gOffQueue().length) {
+    setSync('err', gOffQueue().length + ' 单未同步');
+  }
+  if(negs.length) {
+    const names = negs.map(n => { const it = items.find(i => String(i.id) === String(n.id)); return '· ' + (it ? it.name : n.id) + '：现在 ' + n.after; });
+    alert('离线单已上传，但这些商品的店里库存变成负数，请核对实际库存：\n' + names.join('\n'));
+  }
+  if(failedNow) alert('有 ' + failedNow + ' 单离线销售上传失败（资料库不收）。\n点上面的红条可以看原因、重试或放弃。');
+  gOffUpdateBar();
+  try { renderInstoreHistory(); } catch(e) {}
+}
+
+// 网络回来：如果开机时用的是本机旧资料，先重新载入，再补上传
+let _offReloading = false;
+async function gOffOnline(reason) {
+  if(!POS_OFFLINE) return;
+  gOffUpdateBar();
+  if(navigator.onLine === false || _offReloading) return;
+  if(_offBootedFromCache) {
+    _offReloading = true;
+    try {
+      await Promise.all([loadItems(), loadOrders(), loadBundleRules()]);
+      _offBootedFromCache = false;
+      setSync('ok', '已重新连线 · ' + timeNow());
+      loadDebtors().catch(() => {}); loadPnlExpenses().catch(() => {}); loadCustomers().catch(() => {});
+      try { renderPosCats(); renderPosGrid(); updatePosCartUI(); } catch(e) {}
+    } catch(e) {
+      _offLastNetFail = Date.now(); gOffUpdateBar(); return;
+    } finally { _offReloading = false; }
+  }
+  if(gOffPruneCommitted()) { try { await loadItems(); } catch(e) {} }
+  if(_posCheckoutReady === null) { try { await gOffProbe(); } catch(e) {} }
+  await gOffSync(reason);
+}
+
+// ── 顶部的条：离线／未同步／上传失败 ──
+function gOffUpdateBar() {
+  if(!POS_OFFLINE) return;
+  let bar = document.getElementById('pos-offline-bar');
+  if(!bar) {
+    if(!document.body) return;
+    bar = document.createElement('div');
+    bar.id = 'pos-offline-bar';
+    bar.onclick = () => gOffShowModal();
+    document.body.appendChild(bar);
+  }
+  const q = gOffQueue();
+  const n = q.length, nf = q.filter(e => e.failed).length;
+  const netBad = navigator.onLine === false || (_offLastNetFail && Date.now() - _offLastNetFail < 60000);
+  const offline = netBad || _offBootedFromCache;
+  let text = '', bg = '';
+  if(nf) { text = '⚠️ ' + nf + ' 单上传失败，点这里看'; bg = '#c0392b'; }
+  else if(offline) { text = '📴 离线模式 · 可照常开单' + (n ? ' · ' + n + ' 单未同步' : ''); bg = '#7a4800'; }
+  else if(n) { text = (_offSyncing ? '⏳ 上传中… ' : '⏳ ') + n + ' 单未同步' + (_posCheckoutReady === false ? ' · 资料库还没更新' : '') + ' · 点这里看'; bg = '#1a4d7a'; }
+  if(!text) { bar.style.display = 'none'; document.body.classList.remove('pos-off-bar-on'); return; }
+  bar.textContent = text;
+  bar.style.cssText = 'display:block;position:fixed;top:0;left:0;right:0;z-index:100001;background:' + bg +
+    ';color:#fff;text-align:center;font-weight:700;font-size:13px;line-height:1.3;padding:calc(6px + env(safe-area-inset-top)) 10px 6px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.25)';
+  document.body.classList.add('pos-off-bar-on');
+  const m = document.getElementById('pos-off-modal');
+  if(m && m.style.display !== 'none') gOffRenderModal();
+}
+const _offPayName = { paid_cash: '现金', cash: '现金', paid_qr: 'QR', qr: 'QR', credit: '赊账', credit_qr: '赊账', credit_cash: '赊账' };
+function gOffShowModal() {
+  let m = document.getElementById('pos-off-modal');
+  if(!m) {
+    m = document.createElement('div');
+    m.id = 'pos-off-modal';
+    m.style.cssText = 'position:fixed;inset:0;z-index:100003;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:0';
+    m.onclick = (ev) => { if(ev.target === m) m.style.display = 'none'; };
+    document.body.appendChild(m);
+  }
+  m.style.display = 'flex';
+  gOffRenderModal();
+}
+function gOffRenderModal() {
+  const m = document.getElementById('pos-off-modal');
+  if(!m) return;
+  const q = gOffQueue();
+  const netBad = navigator.onLine === false || (_offLastNetFail && Date.now() - _offLastNetFail < 60000);
+  const status = navigator.onLine === false ? '📴 现在没有网络。单子都存在这台设备上，WiFi 回来会自动上传。'
+    : _offSyncing ? '⏳ 上传中…'
+    : _posCheckoutReady === false ? '⚠️ 资料库还没更新（要先在 Supabase 跑第 4 段 SQL），单子先留在本机。'
+    : netBad ? '📶 网络不稳，等一下会自动再传。'
+    : q.length ? '有网络，可以按「立即上传」。' : '全部已上传 ✅';
+  const cacheNote = _offBootedFromCache && _offCacheAt
+    ? '<div style="font-size:11px;color:#7a4800;margin-top:4px">库存是本机记录（' + gEsc(new Date(_offCacheAt).toLocaleString('zh-CN')) + ' 的资料减掉未上传的单），可能不准。</div>' : '';
+  const rows = q.map(e => {
+    const when = new Date(e.ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const items_ = (e.lines || []).map(l => '• ' + gEsc(l.name) + ' × ' + gEsc(l.qty)).join('<br>');
+    const pay = (_offPayName[e.payMethod] || e.payMethod || '') + (e.creditName ? '：' + gEsc(e.creditName) : '');
+    const st = e.failed ? '<div style="color:#c0392b;font-size:12px;font-weight:700;margin-top:4px">上传失败：' + gEsc(e.lastError) + '</div>'
+      : e.lastError ? '<div style="color:#7a4800;font-size:12px;margin-top:4px">' + gEsc(e.lastError) + '</div>'
+      : '<div style="color:#1a4d7a;font-size:12px;margin-top:4px">等上传</div>';
+    let btns = '';
+    if(e.failed) btns = '<button data-act="retry" data-op="' + e.op_id + '" style="flex:1;padding:9px;border:none;border-radius:8px;background:#1e6641;color:#fff;font-weight:700">重试</button>' +
+      '<button data-act="drop" data-op="' + e.op_id + '" style="flex:1;padding:9px;border:1px solid #c0392b;border-radius:8px;background:#fff;color:#c0392b;font-weight:700">放弃这单</button>';
+    else if(!e.sent) btns = '<button data-act="del" data-op="' + e.op_id + '" style="flex:1;padding:9px;border:1px solid #999;border-radius:8px;background:#fff;color:#333;font-weight:600">打错了，删掉这单</button>';
+    return '<div style="background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;border:1px solid ' + (e.failed ? '#f0a09a' : '#ddd8d0') + '">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700"><span>' + gEsc(when) + ' · ' + gEsc(pay) + '</span><span style="font-family:\'DM Mono\',monospace">RM ' + (+e.total || 0).toFixed(2) + '</span></div>' +
+      '<div style="font-size:12px;color:#555;margin-top:4px;line-height:1.6">' + items_ + '</div>' + st +
+      (btns ? '<div style="display:flex;gap:8px;margin-top:8px">' + btns + '</div>' : '') + '</div>';
+  }).join('');
+  m.innerHTML = '<div style="background:#f0ede8;border-radius:16px 16px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom));width:100%;max-width:480px;max-height:85vh;overflow:auto">' +
+    '<div style="font-size:16px;font-weight:800;margin-bottom:4px">未同步的销售（' + q.length + '）</div>' +
+    '<div style="font-size:13px;color:#333;margin-bottom:10px">' + status + cacheNote + '</div>' +
+    (rows || '<div style="text-align:center;color:#999;font-size:13px;padding:16px 0">没有未上传的单</div>') +
+    '<div style="display:flex;gap:8px;margin-top:6px">' +
+    (q.length ? '<button data-act="sync" style="flex:2;padding:12px;border:none;border-radius:10px;background:#1a1814;color:#fff;font-weight:700;font-size:14px">立即上传</button>' : '') +
+    '<button data-act="close" style="flex:1;padding:12px;border:none;border-radius:10px;background:#ddd8d0;color:#333;font-weight:600;font-size:14px">关闭</button></div></div>';
+  m.querySelectorAll('button[data-act]').forEach(b => {
+    b.onclick = async (ev) => {
+      ev.stopPropagation();
+      const act = b.dataset.act, op = b.dataset.op;
+      if(act === 'close') { m.style.display = 'none'; return; }
+      if(act === 'sync') { b.disabled = true; b.textContent = '上传中…'; await gOffOnline('manual'); gOffRenderModal(); return; }
+      const e = gOffQueue().find(x => x.op_id === op);
+      if(!e) { gOffRenderModal(); return; }
+      if(act === 'retry') { gOffPatch(op, { failed: false, lastError: '' }); await gOffSync('retry'); gOffRenderModal(); return; }
+      if(act === 'del') {
+        if(e.sent) { alert('这单已经送出过，不能删。请等它上传后，在销售记录里用「撤回」。'); return; }
+        if(!confirm('删掉这单？\n删掉后它不会上传，等于没有卖过（库存会加回来）。')) return;
+      }
+      if(act === 'drop') {
+        if(!confirm('放弃这单？\n资料库没有收到这单，放弃后不会再上传。\n货和钱如果已经交给客人，请之后用正常结账补记一次。')) return;
+      }
+      gOffRemove(op);
+      gOffApplyStock(e.args, -1);
+      try { renderPosGrid(); renderInstoreHistory(); } catch(err) {}
+      gOffUpdateBar(); gOffRenderModal();
+    };
+  });
+}
+// 销售记录里显示还没上传的单
+function gOffHistoryRows() {
+  if(!POS_OFFLINE) return [];
+  const seen = new Set((orders || []).filter(o => o.op_id).map(o => String(o.op_id)));
+  const out = [];
+  for(const e of gOffQueue().slice().reverse()) {
+    if(seen.has(String(e.op_id))) continue;
+    (e.args.p_orders || []).forEach((o, i) => out.push(Object.assign({}, o.row, {
+      id: 'off:' + e.op_id + ':' + i, _offline: true, _op: e.op_id, _failed: !!e.failed, created_at: e.ts, status: 'instore'
+    })));
+  }
+  return out;
+}
+
+function gOffSetup() {
+  if(!POS_OFFLINE) return;
+  window.addEventListener('online', () => setTimeout(() => gOffOnline('online'), 1500));
+  window.addEventListener('offline', () => gOffUpdateBar());
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') gOffOnline('visible'); });
+  setInterval(() => {
+    if(gOffQueue().length || _offBootedFromCache) gOffOnline('timer');
+    else gOffUpdateBar();
+  }, 20000);
+  gOffUpdateBar();
+}
+if(POS_OFFLINE) {
+  if(document.body) gOffSetup();
+  else document.addEventListener('DOMContentLoaded', gOffSetup);
+}
+// POS_OFFLINE END
+// ═══════════════════════════════════════════════════════════════════
 
 // ═══ 入库 ═══
 _gHooks.restock = (t) => {
@@ -4124,6 +4592,7 @@ async function loadOrders() {
   ]);
   // 作废(voided)的订单一律排除——当作没卖过，不进任何列表/报表/销售总额
   orders = [...aOrds, ...kOrds].filter(o => !o.voided).sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+  if(POS_OFFLINE && gOffPruneCommitted()) gOffUpdateBar(); // 资料库已经有这些离线单 → 本机不用再传
   // renderOrders() 会往 page-orders 里面的元素写数据；这个函数会被后台 realtime 同步无条件调用，
   // 不在订单页的时候页面内容是空的（懒加载），元素不存在就跳过，等切回订单页时 posSwitchTab 自己会重新载入。
   const ordersPage = document.getElementById('page-orders');
@@ -5633,11 +6102,12 @@ async function printReceipt(ordersData) {
 function renderInstoreHistory() {
   const el = document.getElementById('ins-history-list');
   if(!el) return;
-  const instore = orders.filter(o => o.status === 'instore').slice(0, 50);
+  const offRows = (typeof gOffHistoryRows === 'function') ? gOffHistoryRows() : [];
+  const instore = offRows.concat(orders.filter(o => o.status === 'instore').slice(0, 50));
 
   const grouped = {};
   instore.forEach(o => {
-    const minute = new Date(o.created_at).toLocaleString('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const minute = o._offline ? 'off:' + o._op : new Date(o.created_at).toLocaleString('zh-CN', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
     if(!grouped[minute]) grouped[minute] = { minute, payment_status: o.pay_method||o.payment_status||o.payment_method, orders: [], dt: new Date(o.created_at).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) };
     grouped[minute].orders.push(o);
   });
@@ -5656,6 +6126,21 @@ function renderInstoreHistory() {
       return `<div style="font-size:12px;color:var(--text2);padding:1px 0">• ${o.item_name} × ${o.qty}${sub}</div>`;
     }).join('');
     const groupTotal = g.orders.reduce((s,o)=>s+(+(o.total||o.total_price||0)),0);
+    if(g.orders[0] && g.orders[0]._offline) {
+      return `<div class="order-row" style="border-left:3px solid ${g.orders[0]._failed?'#c0392b':'#b9770e'}">
+      <div class="order-info" style="flex:1">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+          <span style="font-size:13px;font-weight:600;color:var(--text)">门市</span>
+          ${payBadge(g.payment_status)}
+          <span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:${g.orders[0]._failed?'#fad8d6;color:#8b2318':'#fef0cc;color:#7a4800'}">${g.orders[0]._failed?'⚠️ 上传失败':'⏳ 未同步'}</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:auto">${g.dt}</span>
+        </div>
+        ${itemLines}
+        ${groupTotal > 0 ? `<div style="font-size:12px;font-weight:600;color:var(--green);font-family:'DM Mono',monospace;margin-top:4px">合计 RM ${groupTotal.toFixed(2)}</div>` : ''}
+      </div>
+      <button onclick="gOffShowModal()" style="flex-shrink:0;margin-left:8px;padding:4px 8px;font-size:11px;background:none;border:1px solid #b9770e;border-radius:6px;color:#7a4800;cursor:pointer;font-weight:600">查看</button>
+    </div>`;
+    }
     const ptsInfo = checkoutPointsMap[g.orders[0]?.paid_at];
     const ptsLine = !ptsInfo ? '' : ptsInfo.reason === 'redeem'
       ? `<div style="font-size:11px;color:#16a34a;font-weight:600;margin-top:2px">🎁 ${ptsInfo.name} 用了 ${Math.abs(ptsInfo.delta)} 分折抵</div>`
@@ -6670,8 +7155,10 @@ let bundleRules = [];
 let _brSelectedItemIds = new Set();
 
 async function loadBundleRules() {
-  const { data } = await sb.from('bundle_rules').select('*').order('min_qty');
+  const { data, error } = await sb.from('bundle_rules').select('*').order('min_qty');
+  if(error && POS_OFFLINE && bundleRules.length) return; // 离线：保留手上的套餐规则，不要清空
   bundleRules = data || [];
+  if(!error) gOffCacheSave(OFF_CACHE_RULES, bundleRules);
 }
 
 function renderBundleRulesList() {
@@ -10204,7 +10691,7 @@ async function posCheckout(method) {
       updatePosCartUI();
       renderPosGrid();
       renderPosCats();
-      showPosToast('✅ 结账成功！');
+      showPosToast(_gLastCheckoutQueued ? '✅ 已收款 · 离线存本机，回网自动上传' : '✅ 结账成功！');
       setTimeout(() => { renderInstoreHistory(); renderDashboard(); }, 1800);
     }
     // If ok !== true, instoreCheckout already showed an alert
@@ -10342,6 +10829,20 @@ new MutationObserver((mutations) => {
     }
   }
 }).observe(document.body, { childList: true, subtree: true });
+
+// 离线快取（service worker）：让店里没网时也能打开 POS 页面。资料（Supabase）不经过快取。
+(function registerPosSW() {
+  if(!('serviceWorker' in navigator)) return;
+  let off = false;
+  try { off = localStorage.getItem('posSW') === '0' || !POS_OFFLINE; } catch(e) {}
+  if(off) {
+    navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+    if(window.caches) caches.keys().then(ks => ks.filter(k => k.indexOf('pos-offline-') === 0).forEach(k => caches.delete(k))).catch(() => {});
+    return;
+  }
+  const reg = () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('[POS_OFFLINE] service worker 注册失败', e));
+  if(document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
+})();
 
 init();
 setTimeout(() => { renderPosCats(); renderPosGrid(); updatePosCartUI(); loadCustomers(); loadDraftIfAny(); }, 300);
@@ -11871,7 +12372,7 @@ let _editingCustomerId = null;
 
 async function loadCustomers() {
   const { data, error } = await sb.from('customers').select('*').order('name');
-  if(!error) customers = data || [];
+  if(!error) { customers = data || []; gOffCacheSave(OFF_CACHE_CUST, customers); }
 }
 
 
@@ -12069,7 +12570,7 @@ async function confirmCredit() {
     renderInstoreHistory();
     updatePosCartUI();
     renderPosGrid();
-    showPosToast('📒 已记录赊账：'+name);
+    showPosToast(_gLastCheckoutQueued ? '📒 已记录赊账：'+name+'（离线存本机）' : '📒 已记录赊账：'+name);
   }
   if(creditBtn) { creditBtn.disabled=false; creditBtn.innerHTML='📒 赊账<span class="pos-pay-btn-sub">欠款记录</span>'; }
 }
