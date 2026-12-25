@@ -105,7 +105,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 </head>
 <body>
 <div id="load"><div><b>金马伦小街</b><span id="loadMsg">正在搭街道…</span></div></div>
-<script>window.onerror=function(m){var e=document.getElementById("loadMsg");if(e)e.textContent="打开时出错："+m;};</script>
+<script>window.onerror=function(m,src,l,c,err){var e=document.getElementById("loadMsg");if(e)e.textContent="打开时出错："+m+(src?" ("+src.split("/").pop()+":"+l+")":"");};</script>
 <canvas id="game"></canvas>
 <div class="hud">
  <div class="brand"><b>金马伦小街</b><small>Brinchang 夜市</small></div>
@@ -119,8 +119,8 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <button id="enter"></button>
 <div id="ov"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js" crossorigin="anonymous"></script>
 <script src="config.js"></script>
 <script>
 {
