@@ -52,7 +52,7 @@ async function render(){if(!me)return;
  await loadStalls();
  const tabs='';
  if(MODE==='admin'){if(!admin){app.innerHTML=`<h2>管理后台</h2><div class="card"><p>这个账号（${esc(me.email)}）不是管理员，进不了管理后台。</p><p class="note">商家请用<a href="merchant.html">商家后台</a>。要换账号，按右上角「登出」。</p></div>`;return}
-  const {data,error}=await sb.rpc('admin_list_merchants');all=data||[];
+  const {data,error}=await sb.rpc('admin_list_merchants');all=data||[];const adm=await sb.rpc('admin_list_admins');
   const grid=stalls.map(s=>{const m=all.find(x=>x.id===s.merchant_id);return `<div class="row"><div class="tx"><b>${s.no} 号 · ${m?esc(m.name):'招租中'}</b><small>${m?esc(m.owner_email||'没有店主'):'空摊位'}</small></div>${m?`<button class="btn small ghost" data-a="manage" data-id="${esc(m.id)}">管理</button>`:''}</div>`}).join('');
   const waiting=all.filter(m=>m.status==='pending');
   app.innerHTML=`<p class="note" style="margin:4px 2px 0">管理员：${esc(me.email)}</p>
@@ -61,7 +61,9 @@ async function render(){if(!me)return;
    <h2>所有商家</h2>${error?`<div class="card msg err">${esc(error.message)}</div>`:''}<div class="card">${all.length?all.map(m=>`<div class="row"><div class="tx"><b>${esc(m.name)} ${m.is_demo?'<span class="chip demo">示例</span>':`<span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span>`}</b>
    <small>${m.stall?m.stall+' 号摊位':'还没分摊位'}${m.wanted_stall&&!m.stall?' · 想要 '+m.wanted_stall+' 号':''} · ${esc(m.owner_email||'没有店主')}${m.whatsapp?' · '+esc(fmtWa(m.whatsapp)):''}</small></div>
    <button class="btn small" data-a="manage" data-id="${esc(m.id)}">管理</button></div>`).join(''):'<p class="empty">还没有商家</p>'}</div>
-   <div class="card"><b>摊位数量</b><p class="note">现在有 ${stalls.length} 个摊位，其中 ${stalls.filter(s=>!s.merchant_id).length} 个招租中。</p><div class="two"><input id="stallN" type="number" min="1" max="40" value="${stalls.length}"><button class="btn" data-a="stallN">改摊位数</button></div><p class="note">只能加，不会删掉已有的摊位。</p></div>`;return}
+   <div class="card"><b>摊位数量</b><p class="note">现在有 ${stalls.length} 个摊位，其中 ${stalls.filter(s=>!s.merchant_id).length} 个招租中。</p><div class="two"><input id="stallN" type="number" min="1" max="40" value="${stalls.length}"><button class="btn" data-a="stallN">改摊位数</button></div><p class="note">只能加，不会删掉已有的摊位。</p></div>
+   <h2>管理员</h2><div class="card">${adm.error?`<p class="note">要先在 Supabase 跑 step3.sql，这里才能用。</p>`:(adm.data||[]).map(x=>`<div class="row"><div class="tx"><b>${esc(x.email)}</b>${x.email===me.email?'<small>你自己</small>':''}</div>${(adm.data||[]).length>1?`<button class="btn small red" data-a="rmAdmin" data-email="${esc(x.email)}">移除</button>`:''}</div>`).join('')}
+   ${adm.error?'':`<label for="newAdmin">新增管理员（对方要先在商家后台注册）</label><div class="two"><input id="newAdmin" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="addAdmin">新增</button></div><p class="msg" id="admMsg"></p>`}</div>`;return}
  const {data}=await sb.from('merchants').select('id,name,tag,color,sign_style,decor,greet,whatsapp,wanted_stall,status,is_demo').eq('owner',me.id).order('created_at');
  mine=data||[];
  app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p><h2>我的摊位</h2>${mine.length?mine.map(m=>{const st=stalls.find(s=>s.merchant_id===m.id);return `<div class="card"><div class="shop"><div class="sign" style="${signCss(m)}"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></div></div>
@@ -74,6 +76,10 @@ app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)
  if(a==='new')openNew();
  if(a==='edit')openEditor(b.dataset.id);
  if(a==='manage')openManage(b.dataset.id);
+ if(a==='addAdmin'||a==='rmAdmin'){const em=a==='addAdmin'?$('newAdmin').value.trim():b.dataset.email;if(!em)return;if(a==='rmAdmin'&&!confirm('确定把 '+em+' 移出管理员？'))return;
+  const r=await sb.rpc(a==='addAdmin'?'admin_add_admin':'admin_remove_admin',a==='addAdmin'?{new_email:em}:{old_email:em});
+  if(r.error){const m=$('admMsg');if(m){m.className='msg err';m.textContent=r.error.message}else alert(r.error.message);return}
+  if(a==='rmAdmin'&&em===me.email){admin=false}await render();return}
  if(a==='stallN'){const n=+$('stallN').value;const {error}=await sb.rpc('admin_add_stalls',{total:n});if(error)alert(error.message);render()}});
 
 /* ---------- 申请新摊位 ---------- */
