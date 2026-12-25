@@ -136,7 +136,8 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <div id="ov"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
+<script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
 <script src="config.js"></script>
 <script>
 {
@@ -694,23 +695,27 @@ function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a
   db:true,special:m.special||'',coll:kind==='mimodo'&&String(m.name).toLowerCase()==='mimodo',keeper:{shirt:c,hair:'#2b2018'},greet:m.greet||'欢迎光临！',
   items:(m.products||[]).filter(p=>p.active!==false&&!p.draft&&(p.kind==='preorder'||p.stock==null||p.stock>0)).sort((a,b)=>a.sort-b.sort).map(p=>({id:p.id,n:p.name,d:p.descr||'',p:p.price==null?null:+p.price,pre:p.kind==='preorder',lead:p.lead_days||null,shot:p.shot_at||null,stock:p.kind==='preorder'||p.stock==null?null:+p.stock,photo:/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(p.photo_url||'')?p.photo_url:'',ic:KIC[kind]})),
   faqs:(m.faqs||[]).slice().sort((a,b)=>a.sort-b.sort).map(f=>({q:f.q,a:f.a}))}}
-async function loadDb(){if(!CFG.url||!CFG.key||!window.supabase)return null;
- return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>r(null),8000))])}
+let dbWhy='';
+async function loadDb(){if(!CFG.url||!CFG.key)return null;if(!window.supabase){dbWhy='资料库程式没有载入';return null}
+ return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>{dbWhy=dbWhy||'资料库回应太慢';r(null)},10000))])}
 async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:false}});
   let {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no');
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no'));
-  if(error||!data||!data.length)return null;return data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no))}catch(_){return null}}
+  if(error||!data||!data.length){dbWhy=error?error.message:'没有摊位资料';return null}const out=data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no));dbWhy='';return out}catch(e){dbWhy=String(e&&e.message||e);return null}}
+function dbWarn(on){let el=$('dbWarn');if(!on){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='dbWarn';el.style.cssText='position:fixed;left:50%;top:max(70px,calc(env(safe-area-inset-top) + 64px));transform:translateX(-50%);z-index:30;max-width:92vw;background:#b3261e;color:#fff;padding:10px 14px;border-radius:12px;font:600 14px/1.4 system-ui,sans-serif;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.3)';document.body.appendChild(el)}
+ el.innerHTML='连不上资料库，现在看到的是示范摊位，不是真的商家。<br><small style="font-weight:400">'+esc(dbWhy||'')+' · 正在重试…</small> <button style="margin-left:6px;border:0;border-radius:8px;padding:4px 10px;font:inherit;font-weight:700" onclick="location.reload()">刷新</button>'}
+let dbRetry=null;function dbFailed(){if(!CFG.url||!CFG.key)return;dbWarn(true);clearTimeout(dbRetry);dbRetry=setTimeout(async()=>{const d=await loadDb();if(d){subscribe();if(!modalOpen){dbWarn(false);lastJson=JSON.stringify(d);SHOPS=d;clearWorld();buildWorld()}else{pendingRefresh=true}}else dbFailed()},6000)}
 function clearWorld(){stallGroups.forEach(g=>scene.remove(g));stallGroups.length=0;shopMeshes.length=0;farmMeshes.length=0;banners.length=0;FARM=null;doors.length=0;spin.length=0;steam.length=0;
  keepers.forEach(o=>{scene.remove(o.k.g);if(o.bub)o.bub.remove()});keepers.length=0;
  if(strandG)scene.remove(strandG);if(farmG)scene.remove(farmG);if(farmer){scene.remove(farmer.f.g);farmer.bub.remove()}farmer=null;farmG=null}
 function buildWorld(){layout();SHOPS.forEach(buildShop);buildFarm();buildStrands();clampPos(P.pos)}
-async function refresh(){if(modalOpen){pendingRefresh=true;return}const d=await loadDb();if(!d)return;const j=JSON.stringify(d);if(j===lastJson)return;lastJson=j;SHOPS=d;clearWorld();buildWorld()}
-function subscribe(){if(!sb)return;sb.channel('street').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rt);rt=setTimeout(refresh,900)}).subscribe()}
+async function refresh(){if(modalOpen){pendingRefresh=true;return}const d=await loadDb();if(!d)return;dbWarn(false);const j=JSON.stringify(d);if(j===lastJson)return;lastJson=j;SHOPS=d;clearWorld();buildWorld()}
+function subscribe(){if(!sb||window.__subd)return;window.__subd=1;sb.channel('street').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rt);rt=setTimeout(refresh,900)}).subscribe()}
 
 /* ===== 启动 ===== */
 function start(d){if(d&&d.carts){S.carts=d.carts||{};S.notes=d.notes||{};S.chats=d.chats||{};S.coll=d.coll||[];if(typeof d.px==='number'){S.px=d.px;S.pz=d.pz}}
- const go=async()=>{const d=await loadDb();if(d){SHOPS=d;lastJson=JSON.stringify(d)}buildWorld();subscribe();if(S.px==null)S.px=SHOPX[0]-1;P.pos.set(S.px,0,S.pz);P.g.rotation.y=Math.PI*.5;cam.position.set(S.px,7,S.pz+8.6);resize();updBag();
+ const go=async()=>{const d=await loadDb();if(d){SHOPS=d;lastJson=JSON.stringify(d)}buildWorld();subscribe();if(!d)dbFailed();if(S.px==null)S.px=SHOPX[0]-1;P.pos.set(S.px,0,S.pz);P.g.rotation.y=Math.PI*.5;cam.position.set(S.px,7,S.pz+8.6);resize();updBag();
   $('load').style.opacity=0;setTimeout(()=>$('load').remove(),500);
   let seen=false;try{seen=sessionStorage.getItem('street-seen')==='1';sessionStorage.setItem('street-seen','1')}catch(_){}
   if(!seen&&!(d&&d.carts))openSheet(helpHtml());
