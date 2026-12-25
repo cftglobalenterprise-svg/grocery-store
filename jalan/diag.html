@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>diag</title></head><body style="font:15px sans-serif;padding:12px"><pre id="o"></pre>
+<script>var o=document.getElementById('o');function L(t){o.textContent+=t+'\n'}window.onerror=function(m,s,l){L('ERR '+m+' '+s+':'+l)};
+L('UA '+navigator.userAgent);try{var c=document.createElement('canvas');L('webgl '+!!(c.getContext('webgl')||c.getContext('experimental-webgl')))}catch(e){L('webgl err '+e)}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous" onerror="L('three load FAIL')" onload="L('three loaded')"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js" crossorigin="anonymous" onerror="L('supabase load FAIL')" onload="L('supabase loaded')"></script>
+<script src="config.js"></script>
+<script>
+try{var r=new THREE.WebGLRenderer();L('renderer ok')}catch(e){L('renderer err '+e.message)}
+(async()=>{try{const sb=supabase.createClient(JALAN.url,JALAN.key,{auth:{persistSession:false}});const t=Date.now();const {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name)').order('no');L('db '+(Date.now()-t)+'ms '+(error?('error '+error.message):JSON.stringify(data)))}catch(e){L('db exc '+e.message)}})();
+</script></body></html>
