@@ -370,6 +370,7 @@ drop trigger if exists orders_status on public.orders;
 create trigger orders_status before update on public.orders for each row execute function public.order_status_change();
 
 -- 顾客下单：价钱和库存都在这里算，顾客改不了
+drop function if exists public.place_order(uuid, jsonb, text, text, text);
 create or replace function public.place_order(mid uuid, lines jsonb, cname text, contact text, cnote text)
 returns table (order_no bigint, order_total numeric, quote boolean)
 language plpgsql security definer set search_path = public as $$
@@ -500,6 +501,7 @@ begin
 end $$;
 
 -- 下单：预购的不看库存
+drop function if exists public.place_order(uuid, jsonb, text, text, text);
 create or replace function public.place_order(mid uuid, lines jsonb, cname text, contact text, cnote text)
 returns table (order_no bigint, order_total numeric, quote boolean)
 language plpgsql security definer set search_path = public as $$
