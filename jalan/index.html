@@ -104,7 +104,8 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 </style>
 </head>
 <body>
-<div id="load"><div><b>金马伦小街</b>正在搭街道…</div></div>
+<div id="load"><div><b>金马伦小街</b><span id="loadMsg">正在搭街道…</span></div></div>
+<script>window.onerror=function(m){var e=document.getElementById("loadMsg");if(e)e.textContent="打开时出错："+m;};</script>
 <canvas id="game"></canvas>
 <div class="hud">
  <div class="brand"><b>金马伦小街</b><small>Brinchang 夜市</small></div>
@@ -587,7 +588,8 @@ function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a
   items:(m.products||[]).slice().sort((a,b)=>a.sort-b.sort).map(p=>({id:p.id,n:p.name,d:p.descr||'',p:p.price==null?null:+p.price,photo:/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(p.photo_url||'')?p.photo_url:'',ic:KIC[kind]})),
   faqs:(m.faqs||[]).slice().sort((a,b)=>a.sort-b.sort).map(f=>({q:f.q,a:f.a}))}}
 async function loadDb(){if(!CFG.url||!CFG.key||!window.supabase)return null;
- try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:false}});
+ return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>r(null),8000))])}
+async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:false}});
   const {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no');
   if(error||!data||!data.length)return null;return data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no))}catch(_){return null}}
 function clearWorld(){stallGroups.forEach(g=>scene.remove(g));stallGroups.length=0;shopMeshes.length=0;doors.length=0;spin.length=0;steam.length=0;
