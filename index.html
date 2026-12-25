@@ -2955,7 +2955,7 @@ async function init() {
   try {
     await Promise.all([loadItems(), loadOrders(), loadBundleRules(), loadPnlExpenses(), loadDebtors()]);
     clearTimeout(bootTimer);
-    const wasCache = _offBootedFromCache;
+    const wasCache = _initShown; // 之前已经先用本机资料开机
     _offBootedFromCache = false;
     gInitRealtime();
     gInitShowApp();
@@ -3723,6 +3723,7 @@ function gOffAfterItemsLoaded(aItems, kItems, kOk) {
   if(kOk !== false) try { localStorage.setItem(OFF_CACHE_ITEMS, JSON.stringify({ at: Date.now(), a: aItems, k: kItems })); }
   catch(e) { console.warn('[POS_OFFLINE] 商品资料存本机失败', e); }
   _offCacheAt = Date.now();
+  _offBootedFromCache = false; // 已经拿到伺服器最新商品资料，不再是「本机旧资料」
   for(const e of gOffQueue()) gOffApplyStock(e.args, 1);
 }
 function gOffCacheSave(key, data) {
@@ -3739,11 +3740,11 @@ function gOffBootFromCache() {
     items = [...c.a, ...(c.k || [])];
     _catDropdownsDirty = true;
     for(const e of gOffQueue()) gOffApplyStock(e.args, 1);
+    _offBootedFromCache = true;
+    _offCacheAt = c.at || 0;
   }
   try { if(!bundleRules.length) bundleRules = JSON.parse(localStorage.getItem(OFF_CACHE_RULES) || '[]') || []; } catch(e) {}
   try { if(!customers.length) customers = JSON.parse(localStorage.getItem(OFF_CACHE_CUST) || '[]') || []; } catch(e) {}
-  _offBootedFromCache = true;
-  _offCacheAt = c.at || 0;
   try { renderPosCats(); renderPosGrid(); updatePosCartUI(); } catch(e) {}
   return true;
 }
@@ -3870,9 +3871,9 @@ async function gOffSync(reason) {
   let ok = 0, failedNow = 0;
   const negs = [];
   try {
-    if(_posCheckoutReady !== true) {
+    if(_posCheckoutReady === false) { // 之前发现资料库还没有函数 → 再确认一次
       await gOffProbe();
-      if(_posCheckoutReady !== true) return;
+      if(_posCheckoutReady === false) return;
     }
     for(const e of todo) {
       if(!gOffQueue().some(x => x.op_id === e.op_id)) continue; // 别的分页已经传好
@@ -3885,7 +3886,7 @@ async function gOffSync(reason) {
       }
       if(r.kind === 'missing') { _posCheckoutReady = false; gOffPatch(e.op_id, { lastError: '资料库还没更新（要先跑第 4 段 SQL）' }); break; }
       if(r.kind === 'rejected') { gOffPatch(e.op_id, { failed: true, lastError: gNameIds(r.msg, e.args.p_stock) }); failedNow++; continue; }
-      gOffPatch(e.op_id, { lastError: '网络不稳，等一下再传' });
+      gOffPatch(e.op_id, { lastError: '连不上资料库，等一下再传（' + String(r.msg || '').slice(0, 80) + '）' });
       break;
     }
   } finally {
@@ -3913,17 +3914,18 @@ let _offReloading = false;
 async function gOffOnline(reason) {
   if(!POS_OFFLINE) return;
   gOffUpdateBar();
-  if(navigator.onLine === false || _offReloading) return;
-  if(_offBootedFromCache) {
+  if(navigator.onLine === false) return;
+  if(_offBootedFromCache && !_offReloading) {
+    // 只等商品资料（最多 15 秒）；订单、套餐等在背景慢慢载入，不挡住上传
     _offReloading = true;
     try {
-      await Promise.all([loadItems(), loadOrders(), loadBundleRules()]);
-      _offBootedFromCache = false;
+      await gOffWithTimeout(loadItems(), 15000);
       setSync('ok', '已重新连线 · ' + timeNow());
-      loadDebtors().catch(() => {}); loadPnlExpenses().catch(() => {}); loadCustomers().catch(() => {});
       try { renderPosCats(); renderPosGrid(); updatePosCartUI(); } catch(e) {}
+      loadOrders().catch(() => {}); loadBundleRules().catch(() => {});
+      loadDebtors().catch(() => {}); loadPnlExpenses().catch(() => {}); loadCustomers().catch(() => {});
     } catch(e) {
-      _offLastNetFail = Date.now(); gOffUpdateBar(); return;
+      _offLastNetFail = Date.now(); gOffUpdateBar();
     } finally { _offReloading = false; }
   }
   if(gOffPruneCommitted()) { try { await loadItems(); } catch(e) {} }
@@ -3948,7 +3950,10 @@ function gOffUpdateBar() {
   const offline = netBad || _offBootedFromCache;
   let text = '', bg = '';
   if(nf) { text = '⚠️ ' + nf + ' 单上传失败，点这里看'; bg = '#c0392b'; }
-  else if(offline) { text = '📴 离线模式 · 可照常开单' + (n ? ' · ' + n + ' 单未同步' : ''); bg = '#7a4800'; }
+  else if(offline) {
+    const head = navigator.onLine === false ? '📴 离线模式' : (_offSyncing ? '⏳ 上传中…' : '📶 连不上资料库');
+    text = head + ' · 可照常开单' + (n ? ' · ' + n + ' 单未同步 · 点这里看' : ''); bg = '#7a4800';
+  }
   else if(n) { text = (_offSyncing ? '⏳ 上传中… ' : '⏳ ') + n + ' 单未同步' + (_posCheckoutReady === false ? ' · 资料库还没更新' : '') + ' · 点这里看'; bg = '#1a4d7a'; }
   if(!text) { bar.style.display = 'none'; document.body.classList.remove('pos-off-bar-on'); return; }
   bar.textContent = text;
@@ -3979,7 +3984,7 @@ function gOffRenderModal() {
   const status = navigator.onLine === false ? '📴 现在没有网络。单子都存在这台设备上，WiFi 回来会自动上传。'
     : _offSyncing ? '⏳ 上传中…'
     : _posCheckoutReady === false ? '⚠️ 资料库还没更新（要先在 Supabase 跑第 4 段 SQL），单子先留在本机。'
-    : netBad ? '📶 网络不稳，等一下会自动再传。'
+    : netBad ? '📶 电脑有网，但这几秒连不上资料库（Supabase）。每 20 秒会自动再试，也可以按「立即上传」。'
     : q.length ? '有网络，可以按「立即上传」。' : '全部已上传 ✅';
   const cacheNote = _offBootedFromCache && _offCacheAt
     ? '<div style="font-size:11px;color:#7a4800;margin-top:4px">库存是本机记录（' + gEsc(new Date(_offCacheAt).toLocaleString('zh-CN')) + ' 的资料减掉未上传的单），可能不准。</div>' : '';
@@ -3988,7 +3993,7 @@ function gOffRenderModal() {
     const items_ = (e.lines || []).map(l => '• ' + gEsc(l.name) + ' × ' + gEsc(l.qty)).join('<br>');
     const pay = (_offPayName[e.payMethod] || e.payMethod || '') + (e.creditName ? '：' + gEsc(e.creditName) : '');
     const st = e.failed ? '<div style="color:#c0392b;font-size:12px;font-weight:700;margin-top:4px">上传失败：' + gEsc(e.lastError) + '</div>'
-      : e.lastError ? '<div style="color:#7a4800;font-size:12px;margin-top:4px">' + gEsc(e.lastError) + '</div>'
+      : e.lastError ? '<div style="color:#7a4800;font-size:12px;margin-top:4px">' + gEsc(e.lastError) + (e.lastTry ? '　(' + gEsc(new Date(e.lastTry).toLocaleTimeString('zh-CN')) + ' 试过)' : '') + '</div>'
       : '<div style="color:#1a4d7a;font-size:12px;margin-top:4px">等上传</div>';
     let btns = '';
     if(e.failed) btns = '<button data-act="retry" data-op="' + e.op_id + '" style="flex:1;padding:9px;border:none;border-radius:8px;background:#1e6641;color:#fff;font-weight:700">重试</button>' +
@@ -4011,7 +4016,17 @@ function gOffRenderModal() {
       ev.stopPropagation();
       const act = b.dataset.act, op = b.dataset.op;
       if(act === 'close') { m.style.display = 'none'; return; }
-      if(act === 'sync') { b.disabled = true; b.textContent = '上传中…'; await gOffOnline('manual'); gOffRenderModal(); return; }
+      if(act === 'sync') {
+        b.disabled = true; b.textContent = '上传中…';
+        if(_offSyncing) { guardToast('正在上传，请稍候'); return; }
+        _offLastNetFail = 0;
+        await gOffSync('manual');
+        gOffRenderModal();
+        const left = gOffQueue().length;
+        guardToast(left ? '还有 ' + left + ' 单没传上去，原因写在每一单下面' : '✅ 全部已上传');
+        if(_offBootedFromCache) gOffOnline('manual');
+        return;
+      }
       const e = gOffQueue().find(x => x.op_id === op);
       if(!e) { gOffRenderModal(); return; }
       if(act === 'retry') { gOffPatch(op, { failed: false, lastError: '' }); await gOffSync('retry'); gOffRenderModal(); return; }
@@ -6160,7 +6175,8 @@ function renderInstoreHistory() {
       <button onclick="voidInstoreSale('${ids}')" style="flex-shrink:0;margin-left:8px;padding:4px 8px;font-size:11px;background:none;border:1px solid #f1948a;border-radius:6px;color:#922b21;cursor:pointer;font-weight:600" title="撤回并归还库存">↩ 撤回</button>
     </div>`;
   }).join('') : '<div class="empty">暂无门市记录</div>';
-  if(!_checkoutPointsLoaded) loadCheckoutPointsMap().then(renderInstoreHistory);
+  // 积分读取失败时等 60 秒再试（以前会马上一直重试，资料库出问题时会被不停地打）
+  if(!_checkoutPointsLoaded && Date.now() >= (_checkoutPointsRetryAt || 0)) loadCheckoutPointsMap().then(() => { if(_checkoutPointsLoaded) renderInstoreHistory(); });
 }
 
 function renderOrders() {
@@ -12218,6 +12234,7 @@ async function loadCustomerPoints() {
 let checkoutPointsMap = {}; // checkout_ts(付款时间戳) -> {name, delta, reason}，给消费记录显示「谁拿了/用了多少分」用
 let _checkoutPointsLoaded = false;
 
+var _checkoutPointsRetryAt = 0;
 async function loadCheckoutPointsMap() {
   try {
     const { data, error } = await sb.from('customer_points_ledger').select('customer_name,delta,checkout_ts,reason').in('reason', ['earn','redeem']);
@@ -12226,7 +12243,8 @@ async function loadCheckoutPointsMap() {
     (data||[]).forEach(row => { if(row.checkout_ts) map[row.checkout_ts] = { name: row.customer_name, delta: row.delta, reason: row.reason }; });
     checkoutPointsMap = map;
     _checkoutPointsLoaded = true;
-  } catch(e) { console.error('积分读取失败', e); }
+    _checkoutPointsRetryAt = 0;
+  } catch(e) { _checkoutPointsRetryAt = Date.now() + 60000; console.error('积分读取失败', e); }
 }
 
 let _notifyReason = '休息';
