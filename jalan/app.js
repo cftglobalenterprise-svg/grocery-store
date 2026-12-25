@@ -19,7 +19,7 @@ let me=null,admin=false,stalls=[],view='shops',orders=[],newCount=0;
 const OST={new:'新订单',accepted:'已接单',done:'已完成',cancelled:'已取消'};
 const OCHIP={new:'pending',accepted:'demo',done:'approved',cancelled:'rejected'};
 function when(t){const d=new Date(t);return d.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
-function orderCard(o,act){const its=(o.items||[]).map(i=>esc(i.name)+' × '+(+i.qty)+(i.price==null?'（报价）':'')).join('<br>');const tel=String(o.customer_contact||'');const wa=tel.replace(/^\+/,'').replace(/^0/,'60');
+function orderCard(o,act){const its=(o.items||[]).map(i=>esc(i.name)+' × '+(+i.qty)+(i.price==null?'（报价）':'')+(i.pre?'（预购'+(i.lead?'，约 '+(+i.lead)+' 天':'')+'）':'')).join('<br>');const tel=String(o.customer_contact||'');const wa=tel.replace(/^\+/,'').replace(/^0/,'60');
  return `<div class="card"><p style="margin:0"><span class="chip ${OCHIP[o.status]}">${OST[o.status]}</span> <b>#${esc(o.no)}</b> · ${esc(o.merchant?.name||'')} · <small>${esc(when(o.created_at))}</small></p>
   <p style="margin:8px 0">${its}</p><p style="margin:0"><b>RM${(+o.total).toFixed(2).replace(/\.00$/,'')}</b>${o.has_quote?' + 要报价的项目':''}</p>
   <p class="note">${esc(o.customer_name||'顾客')} · <a href="tel:${esc(tel)}">${esc(tel)}</a> · <a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>${o.note?'<br>备注：'+esc(o.note):''}</p>
@@ -62,7 +62,7 @@ async function render(){if(!me)return;
  await loadStalls();
  if(MODE==='admin'){if(!admin){app.innerHTML=`<h2>管理后台</h2><div class="card"><p>这个账号（${esc(me.email)}）不是管理员，进不了管理后台。</p><p class="note">商家请用<a href="merchant.html">商家后台</a>。要换账号，按右上角「登出」。</p></div>`;return}
   const {data,error}=await sb.rpc('admin_list_merchants');all=data||[];const adm=await sb.rpc('admin_list_admins');const oerr=await loadOrders(null);
-  const grid=stalls.map(s=>{const m=all.find(x=>x.id===s.merchant_id);return `<div class="row"><div class="tx"><b>${s.no} 号 · ${m?esc(m.name):'招租中'}</b><small>${m?esc(m.owner_email||'没有店主'):'空摊位'}</small></div>${m?`<button class="btn small ghost" data-a="manage" data-id="${esc(m.id)}">管理</button>`:''}</div>`}).join('');
+  const grid=stalls.map(s=>{const m=all.find(x=>x.id===s.merchant_id);return `<div class="row"><div class="tx"><b>${s.no} 号 · ${m?esc(m.name):'开放进驻'}</b><small>${m?esc(m.owner_email||'没有店主'):'空摊位'}</small></div>${m?`<button class="btn small ghost" data-a="manage" data-id="${esc(m.id)}">管理</button>`:''}</div>`}).join('');
   const waiting=all.filter(m=>m.status==='pending');
   app.innerHTML=`<p class="note" style="margin:4px 2px 0">管理员：${esc(me.email)}</p>
    ${waiting.length?`<h2>等审核（${waiting.length}）</h2><div class="card">${waiting.map(m=>`<div class="row"><div class="tx"><b>${esc(m.name)}</b><small>${m.wanted_stall?'想要 '+m.wanted_stall+' 号 · ':''}${esc(m.owner_email||'')}</small></div><button class="btn small" data-a="manage" data-id="${esc(m.id)}">审核</button></div>`).join('')}</div>`:''}
@@ -72,7 +72,7 @@ async function render(){if(!me)return;
    <h2>所有商家</h2>${error?`<div class="card msg err">${esc(error.message)}</div>`:''}<div class="card">${all.length?all.map(m=>`<div class="row"><div class="tx"><b>${esc(m.name)} ${m.is_demo?'<span class="chip demo">示例</span>':`<span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span>`}</b>
    <small>${m.stall?m.stall+' 号摊位':'还没分摊位'}${m.wanted_stall&&!m.stall?' · 想要 '+m.wanted_stall+' 号':''} · ${esc(m.owner_email||'没有店主')}${m.whatsapp?' · '+esc(fmtWa(m.whatsapp)):''}</small></div>
    <button class="btn small" data-a="manage" data-id="${esc(m.id)}">管理</button></div>`).join(''):'<p class="empty">还没有商家</p>'}</div>
-   <div class="card"><b>摊位数量</b><p class="note">现在有 ${stalls.length} 个摊位，其中 ${stalls.filter(s=>!s.merchant_id).length} 个招租中。</p><div class="two"><input id="stallN" type="number" min="1" max="40" value="${stalls.length}"><button class="btn" data-a="stallN">改摊位数</button></div><p class="note">只能加，不会删掉已有的摊位。</p></div>
+   <div class="card"><b>摊位数量</b><p class="note">现在有 ${stalls.length} 个摊位，其中 ${stalls.filter(s=>!s.merchant_id).length} 个开放进驻。</p><div class="two"><input id="stallN" type="number" min="1" max="40" value="${stalls.length}"><button class="btn" data-a="stallN">改摊位数</button></div><p class="note">只能加，不会删掉已有的摊位。</p></div>
    <h2>管理员</h2><div class="card">${adm.error?`<p class="note">要先在 Supabase 跑 step3.sql，这里才能用。</p>`:(adm.data||[]).map(x=>`<div class="row"><div class="tx"><b>${esc(x.email)}</b>${x.email===me.email?'<small>你自己</small>':''}</div>${(adm.data||[]).length>1?`<button class="btn small red" data-a="rmAdmin" data-email="${esc(x.email)}">移除</button>`:''}</div>`).join('')}
    ${adm.error?'':`<label for="newAdmin">新增管理员（对方要先在商家后台注册）</label><div class="two"><input id="newAdmin" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="addAdmin">新增</button></div><p class="msg" id="admMsg"></p>`}</div>`;return}
  const {data}=await sb.from('merchants').select('*').eq('owner',me.id).order('created_at');
@@ -84,7 +84,7 @@ async function render(){if(!me)return;
   <p class="msg"><span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span> ${st?st.no+' 号摊位，在小街上看得到':m.status==='pending'?'等管理员审核和分摊位'+(m.wanted_stall?'（你想要 '+m.wanted_stall+' 号）':''):m.status==='approved'?'已通过，等分摊位':'请联系管理员'}</p>
   <button class="btn full" data-a="edit" data-id="${esc(m.id)}">布置摊位</button></div>`}).join(''):`<div class="card"><p>你还没有摊位。先申请一个，填好招牌和产品，管理员通过后就会出现在小街上。</p></div>`}
   <button class="btn full" data-a="new">＋ 申请新摊位</button>
-  <p class="note" style="margin-top:14px">招租中的摊位：${stalls.filter(s=>!s.merchant_id).map(s=>s.no+' 号').join('、')||'暂时没有'}</p>`}
+  <p class="note" style="margin-top:14px">开放进驻的摊位（不收租金，卖出才抽佣金）：${stalls.filter(s=>!s.merchant_id).map(s=>s.no+' 号').join('、')||'暂时没有'}</p>`}
 app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.v){view=b.dataset.v;render();return}
  const a=b.dataset.a;
@@ -111,9 +111,9 @@ function openNew(){open(head('申请新摊位')+`<div class="sbd"><form id="newF
 let ed=null,edTab='sign';
 async function openEditor(id){const {data:m,error}=await sb.from('merchants').select('*').eq('id',id).single();if(error){alert(error.message);return}
  const [{data:pr},{data:fq}]=await Promise.all([sb.from('products').select('*').eq('merchant_id',id).order('sort').order('created_at'),sb.from('faqs').select('*').eq('merchant_id',id).order('sort')]);
- ed={m,pr:pr||[],fq:fq||[]};edTab='sign';stack=[];open(editorHtml());onBack=null}
+ ed={m,pr:pr||[],fq:fq||[],dy:[]};if(m.decor==='grocery'){const {data:dy}=await sb.from('farm_diary').select('*').eq('merchant_id',id).order('created_at');ed.dy=dy||[]}edTab='sign';stack=[];open(editorHtml());onBack=null}
 function editorHtml(){const m=ed.m,c=isHex(m.color)?m.color:'#2f7a4f';const assigned=stalls.find(s=>s.merchant_id===m.id);
- const tabs=`<div class="tabs"><button data-et="sign" class="${edTab==='sign'?'on':''}">招牌</button><button data-et="prod" class="${edTab==='prod'?'on':''}">产品 ${ed.pr.length}</button><button data-et="faq" class="${edTab==='faq'?'on':''}">问答 ${ed.fq.length}</button></div>`;
+ const tabs=`<div class="tabs"><button data-et="sign" class="${edTab==='sign'?'on':''}">招牌</button><button data-et="prod" class="${edTab==='prod'?'on':''}">产品 ${ed.pr.length}</button><button data-et="faq" class="${edTab==='faq'?'on':''}">问答 ${ed.fq.length}</button>${m.decor==='grocery'?`<button data-et="diary" class="${edTab==='diary'?'on':''}">菜园日记</button>`:''}</div>`;
  let body='';
  if(edTab==='sign')body=`<div class="prev" id="prev"><div class="tent" style="background:${c}"></div><div class="sign" style="${signCss(m)}"><b id="pvName">${esc(m.name)}</b><small id="pvTag">${esc(m.tag)}</small></div><div class="counter" style="background:${c};opacity:.85"></div></div>
   <form id="signF" class="card" style="margin-top:12px">
@@ -127,8 +127,13 @@ function editorHtml(){const m=ed.m,c=isHex(m.color)?m.color:'#2f7a4f';const assi
   <label for="eWa">WhatsApp 号码</label><input id="eWa" inputmode="tel" value="${esc(m.whatsapp?'0'+m.whatsapp.replace(/^60/,''):'')}" placeholder="例如 0123456789">
   ${assigned?`<p class="note">你在 ${assigned.no} 号摊位。</p>`:`<label for="eStall">想要哪个摊位</label><select id="eStall">${freeOpts(m.wanted_stall)}</select>`}
   <button class="btn full">保存招牌</button><p class="msg" id="sMsg"></p></form>`;
- if(edTab==='prod')body=`<div class="card">${ed.pr.length?ed.pr.map(p=>`<div class="row"><div class="th" style="${p.photo_url?`background-image:url('${esc(p.photo_url)}')`:''}"></div><div class="tx"><b>${esc(p.name)}</b><small>${p.active===false?'<span class="chip rejected">已下架</span> ':p.stock===0?'<span class="chip pending">卖完了</span> ':''}${p.price==null?'价格面谈':'RM'+(+p.price)}${p.stock!=null?' · 剩 '+p.stock+' 个':''}</small></div><button class="btn small ghost" data-a="ptog" data-id="${esc(p.id)}">${p.active===false?'上架':'下架'}</button><button class="btn small ghost" data-a="pedit" data-id="${esc(p.id)}">改</button></div>`).join(''):'<p class="empty">还没有产品</p>'}</div>
-  <button class="btn full" data-a="padd">＋ 加产品</button><p class="note">最多 20 个产品。价钱空着，客人会看到「价格面谈」。</p>`;
+ if(edTab==='prod')body=`<div class="card">${ed.pr.length?ed.pr.map(p=>`<div class="row"><div class="th" style="${p.photo_url?`background-image:url('${esc(p.photo_url)}')`:''}"></div><div class="tx"><b>${esc(p.name)}</b><small>${p.draft?'<span class="chip demo">草稿</span> ':p.active===false?'<span class="chip rejected">已下架</span> ':p.kind!=='preorder'&&p.stock===0?'<span class="chip pending">卖完了</span> ':''}${p.kind==='preorder'?'<span class="chip approved">预购</span> ':''}${p.photo_url&&!p.shot_at?'<span class="chip rejected">非实拍</span> ':''}${p.price==null?'价格面谈':'RM'+(+p.price)}${p.kind!=='preorder'&&p.stock!=null?' · 剩 '+p.stock+' 个':''}${p.kind==='preorder'&&p.lead_days?' · 约 '+p.lead_days+' 天':''}</small></div>${p.draft?`<button class="btn small" data-a="ppub" data-id="${esc(p.id)}">发布</button>`:`<button class="btn small ghost" data-a="ptog" data-id="${esc(p.id)}">${p.active===false?'上架':'下架'}</button>`}<button class="btn small ghost" data-a="pedit" data-id="${esc(p.id)}">改</button></div>`).join(''):'<p class="empty">还没有产品</p>'}</div>
+  <div class="two"><button class="btn" data-a="padd">＋ 加一个产品</button><button class="btn ghost" data-a="pbatch">批量上架（最多 10 张）</button></div><p class="note">最多 50 个产品。价钱空着，客人会看到「价格面谈」。照片上传时会读出拍摄时间，读得到的盖「小街实拍」印章，读不到的标「非实拍」。截图和 WhatsApp 转来的照片通常读不到。</p>`;
+ if(edTab==='diary')body=`<div class="card">${(ed.dy||[]).length?ed.dy.map(d=>`<div class="row"><div class="th" style="background-image:url('${esc(d.photo_url)}')"></div><div class="tx"><b>${esc(d.crop)} · ${esc(new Date(d.shot_at||d.created_at).toLocaleDateString('zh-CN'))}</b><small>${d.shot_at?'':'<span class="chip rejected">非实拍</span> '}${esc(d.note)}</small></div><button class="btn small red" data-a="ddel" data-id="${esc(d.id)}">删除</button></div>`).join(''):'<p class="empty">还没有日记</p>'}</div>
+  <form id="diaryF" class="card"><b>加一条菜园日记</b><label for="dCrop">哪一种菜（顾客在菜园点那块地会看到）</label><select id="dCrop"><option>高丽菜</option><option>生菜</option><option>番茄</option></select>
+  <label for="dFile">照片（最好用手机直接拍）</label><input id="dFile" type="file" accept="image/*" required>
+  <label for="dNote">一句话（最多 80 字）</label><input id="dNote" maxlength="80" placeholder="例如：种下第 14 天，叶子开始包起来了">
+  <button class="btn full">上传日记</button><p class="msg" id="dMsg"></p></form><p class="note">小街后面的菜园分三块：高丽菜、生菜、番茄。顾客走进菜园，点哪一块就看到那种菜的生长照片，按日期排好。</p>`;
  if(edTab==='faq')body=`<div class="card">${ed.fq.length?ed.fq.map(f=>`<div class="row"><div class="tx"><b>${esc(f.q)}</b><small>${esc(f.a)}</small></div><button class="btn small ghost" data-a="fedit" data-id="${esc(f.id)}">改</button></div>`).join(''):'<p class="empty">还没有问答</p>'}</div>
   <button class="btn full" data-a="fadd">＋ 加问答</button><p class="note">客人在店里点「问店家」会看到这些问题，点一下就有你的回答。最多 10 个。</p>`;
  return head('布置：'+m.name)+`<div class="sbd">${tabs}${body}<button class="btn full red" data-a="mdel">删除这个摊位</button></div>`}
@@ -137,12 +142,15 @@ onBack=null;
 
 /* ---------- 产品 ---------- */
 let pPhoto=null,pId=null;
-function prodHtml(p){return head(p?'改产品':'加产品')+`<div class="sbd"><form id="prodF" class="card">
+let pKind='stock';
+function prodHtml(p){pKind=p&&p.kind==='preorder'?'preorder':'stock';return head(p?'改产品':'加产品')+`<div class="sbd"><form id="prodF" class="card">
  <div class="photo"><div class="th" id="pTh" style="${p&&p.photo_url?`background-image:url('${esc(p.photo_url)}')`:''}">${p&&p.photo_url?'':'没有照片'}</div><div><label for="pFile" style="margin-top:0">产品照片</label><input id="pFile" type="file" accept="image/*"></div></div>
  <label for="pName">名字（最多 30 字）</label><input id="pName" maxlength="30" required value="${esc(p?.name||'')}">
  <label for="pDesc">简单介绍</label><input id="pDesc" maxlength="80" value="${esc(p?.descr||'')}">
  <label for="pPrice">价钱 RM（空着就是价格面谈）</label><input id="pPrice" type="number" inputmode="decimal" min="0" step="0.01" value="${p&&p.price!=null?+p.price:''}">
- <label for="pStock">库存（空着就是不限；卖到 0 会自动从小街消失）</label><input id="pStock" type="number" inputmode="numeric" min="0" step="1" value="${p&&p.stock!=null?p.stock:''}">
+ <label>怎么卖</label><div class="opts" style="grid-template-columns:1fr 1fr"><button type="button" data-kind="stock" class="${!p||p.kind!=='preorder'?'on':''}">现货</button><button type="button" data-kind="preorder" class="${p&&p.kind==='preorder'?'on':''}">预购 / 接单才做</button></div>
+ <div id="stockBox" ${p&&p.kind==='preorder'?'hidden':''}><label for="pStock">库存（空着就是不限；卖到 0 会自动从小街消失）</label><input id="pStock" type="number" inputmode="numeric" min="0" step="1" value="${p&&p.stock!=null?p.stock:''}"></div>
+ <div id="leadBox" ${p&&p.kind==='preorder'?'':'hidden'}><label for="pLead">下单后大约几天做好</label><input id="pLead" type="number" inputmode="numeric" min="1" max="90" step="1" value="${p&&p.lead_days?p.lead_days:''}" placeholder="例如 7"></div>
  <label style="display:flex;gap:10px;align-items:center"><input id="pActive" type="checkbox" style="width:22px;height:22px" ${!p||p.active!==false?'checked':''}> 上架（顾客看得到）</label>
  <button class="btn full">保存</button><p class="msg" id="pMsg"></p>${p?'<button type="button" class="btn full red" data-a="pdel">删除这个产品</button>':''}</form></div>`}
 function faqHtml(f){return head(f?'改问答':'加问答')+`<div class="sbd"><form id="faqF" class="card">
@@ -154,6 +162,30 @@ async function shrink(file){const img=await new Promise((ok,no)=>{const i=new Im
  const k=Math.min(1,1000/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k);
  const cv=document.createElement('canvas');cv.width=w;cv.height=h;cv.getContext('2d').drawImage(img,0,0,w,h);URL.revokeObjectURL(img.src);
  return await new Promise(ok=>cv.toBlob(ok,'image/jpeg',.82))}
+
+/* ---------- 批量上架 ---------- */
+let batch=[];
+function batchHtml(){return head('批量上架')+`<div class="sbd" id="bBody">${batchBody()}</div>`}
+function batchBody(){if(!batch.length)return `<div class="card"><label for="bFiles" style="margin-top:0">一次挑最多 10 张照片，每张照片变成一个产品</label><input id="bFiles" type="file" accept="image/*" multiple><p class="note">手机可以从相册挑，电脑可以从文件夹挑。</p></div>`;
+ return `<div class="card"><label for="bAll" style="margin-top:0">全部用同一个价钱 RM</label><div class="two"><input id="bAll" type="number" inputmode="decimal" min="0" step="0.01"><button type="button" class="btn ghost" data-a="ball">全部套用</button></div></div>
+ ${batch.map((x,i)=>`<div class="card"><div class="photo"><div class="th" style="background-image:url('${x.url}')"></div><div><b>第 ${i+1} 张</b><p class="note" style="margin:4px 0">${x.shot?'拍摄时间：'+esc(new Date(x.shot).toLocaleString('zh-CN',{hour12:false})):'读不到拍摄时间，会标「非实拍」'}</p>${i?`<button type="button" class="btn small ghost" data-a="bcopy" data-i="${i}">复制上一张</button>`:''} <button type="button" class="btn small red" data-a="bdel" data-i="${i}">拿掉</button></div></div>
+  <label for="bn${i}">名字</label><input id="bn${i}" maxlength="30" value="${esc(x.name)}">
+  <div class="two"><div><label for="bp${i}">价钱 RM</label><input id="bp${i}" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(x.price)}" placeholder="空着=面谈"></div>
+  <div>${x.kind==='preorder'?`<label for="bl${i}">约几天做好</label><input id="bl${i}" type="number" inputmode="numeric" min="1" max="90" value="${esc(x.lead)}">`:`<label for="bs${i}">库存</label><input id="bs${i}" type="number" inputmode="numeric" min="0" value="${esc(x.stock)}" placeholder="空着=不限">`}</div></div>
+  <div class="opts" style="grid-template-columns:1fr 1fr;margin-top:8px"><button type="button" data-a="bkind" data-k="stock" data-i="${i}" class="${x.kind!=='preorder'?'on':''}">现货</button><button type="button" data-a="bkind" data-k="preorder" data-i="${i}" class="${x.kind==='preorder'?'on':''}">预购 / 接单才做</button></div>
+  <label for="bd${i}">简单介绍</label><input id="bd${i}" maxlength="80" value="${esc(x.descr)}"></div>`).join('')}
+ <div class="two"><button type="button" class="btn ghost" data-a="bdraft">存草稿</button><button type="button" class="btn" data-a="bsave">全部上架</button></div><p class="msg" id="bMsg"></p>`}
+function readBatch(){batch.forEach((x,i)=>{const g=k=>{const e=$(k+i);return e?e.value:null};x.name=g('bn')??x.name;x.price=g('bp')??x.price;x.descr=g('bd')??x.descr;if(x.kind==='preorder')x.lead=g('bl')??x.lead;else x.stock=g('bs')??x.stock})}
+function reBatch(){const st=$('bBody')?.scrollTop||0;stack[stack.length-1]=batchHtml();sheet.innerHTML=stack[stack.length-1];$('bBody').scrollTop=st}
+async function saveBatch(draft,b){readBatch();const msg=$('bMsg');msg.className='msg';
+ const bad=batch.findIndex(x=>!String(x.name).trim());if(bad>=0){msg.className='msg err';msg.textContent='第 '+(bad+1)+' 张还没有名字';return}
+ b.disabled=true;let ok=0;for(let i=0;i<batch.length;i++){const x=batch[i];if(x.done){ok++;continue}msg.textContent='上传中 '+(i+1)+'/'+batch.length+'…';
+  try{const blob=await JalanPhoto.shrink(x.file);const path=me.id+'/'+Date.now()+'-'+i+'.jpg';const up=await sb.storage.from('product-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(up.error)throw up.error;
+   const pv=String(x.price||'').trim(),sv=String(x.stock||'').trim(),lv=String(x.lead||'').trim();
+   const row={merchant_id:ed.m.id,name:String(x.name).trim().slice(0,30),descr:String(x.descr||'').trim().slice(0,80),price:pv===''?null:Math.round(+pv*100)/100,kind:x.kind==='preorder'?'preorder':'stock',stock:x.kind==='preorder'||sv===''?null:Math.max(0,Math.floor(+sv)),lead_days:x.kind==='preorder'&&lv?Math.min(90,Math.max(1,Math.floor(+lv))):null,
+    photo_url:sb.storage.from('product-photos').getPublicUrl(path).data.publicUrl,shot_at:x.shot,draft,active:true,sort:Math.floor(Date.now()/1000)+i};
+   const r=await sb.from('products').insert(row).select().single();if(r.error)throw r.error;ed.pr.push(r.data);x.done=true;ok++}catch(err){msg.className='msg err';msg.textContent='第 '+(i+1)+' 张没成功：'+(err.message||err)+'。已经好的 '+ok+' 张不用重来，改好再按一次。';b.disabled=false;return}}
+ batch.forEach(x=>URL.revokeObjectURL(x.url));batch=[];close()}
 
 /* ---------- 管理 ---------- */
 let mg=null;
@@ -172,9 +204,18 @@ sheet.addEventListener('click',async e=>{const b=e.target.closest('button');if(!
  if(b.dataset.et){edTab=b.dataset.et;reEd();return}
  if(b.dataset.col){ed.m.color=b.dataset.col;livePrev();sheet.querySelectorAll('[data-col]').forEach(x=>x.classList.toggle('on',x===b));$('eCol').value=b.dataset.col;return}
  if(b.dataset.ss){ed.m.sign_style=b.dataset.ss;sheet.querySelectorAll('[data-ss]').forEach(x=>x.classList.toggle('on',x===b));livePrev();return}
+ if(b.dataset.kind){pKind=b.dataset.kind;sheet.querySelectorAll('[data-kind]').forEach(x=>x.classList.toggle('on',x===b));$('stockBox').hidden=pKind==='preorder';$('leadBox').hidden=pKind!=='preorder';return}
  if(b.dataset.dc){ed.m.decor=b.dataset.dc;sheet.querySelectorAll('[data-dc]').forEach(x=>x.classList.toggle('on',x===b));return}
  const a=b.dataset.a;
  if(a==='padd'){pId=null;pPhoto=null;open(prodHtml(null));onBack=reEd;return}
+ if(a==='ppub'){const {data,error}=await sb.from('products').update({draft:false,active:true}).eq('id',b.dataset.id).select().single();if(error){alert(error.message);return}ed.pr=ed.pr.map(x=>x.id===data.id?data:x);reEd();return}
+ if(a==='ddel'){if(!confirm('确定删除这条日记？'))return;const {error}=await sb.from('farm_diary').delete().eq('id',b.dataset.id);if(error){alert(error.message);return}ed.dy=ed.dy.filter(x=>x.id!==b.dataset.id);reEd();return}
+ if(a==='pbatch'){batch=[];open(batchHtml());onBack=reEd;return}
+ if(a==='bcopy'){readBatch();const i=+b.dataset.i;if(i>0){const pr=batch[i-1];Object.assign(batch[i],{name:pr.name,price:pr.price,stock:pr.stock,kind:pr.kind,lead:pr.lead,descr:pr.descr})}reBatch();return}
+ if(a==='bkind'){readBatch();batch[+b.dataset.i].kind=b.dataset.k;reBatch();return}
+ if(a==='bdel'){readBatch();URL.revokeObjectURL(batch[+b.dataset.i].url);batch.splice(+b.dataset.i,1);reBatch();return}
+ if(a==='ball'){readBatch();const v=$('bAll').value.trim();batch.forEach(x=>x.price=v);reBatch();return}
+ if(a==='bsave'||a==='bdraft'){saveBatch(a==='bdraft',b);return}
  if(a==='ptog'){const p=ed.pr.find(x=>x.id===b.dataset.id);const {data,error}=await sb.from('products').update({active:p.active===false}).eq('id',p.id).select().single();if(error){alert(error.message);return}ed.pr=ed.pr.map(x=>x.id===p.id?data:x);reEd();return}
  if(a==='pedit'){pId=b.dataset.id;pPhoto=null;open(prodHtml(ed.pr.find(p=>p.id===pId)));onBack=reEd;return}
  if(a==='fadd'){fId=null;open(faqHtml(null));onBack=reEd;return}
@@ -194,7 +235,8 @@ let fId=null;
 function livePrev(){const p=$('prev');if(!p)return;const n=$('eName'),t=$('eTag');if(n)ed.m.name=n.value;if(t)ed.m.tag=t.value;const c=isHex(ed.m.color)?ed.m.color:'#2f7a4f';
  p.querySelector('.tent').style.background=c;p.querySelector('.counter').style.background=c;const s=p.querySelector('.sign');s.setAttribute('style',signCss(ed.m));$('pvName').textContent=ed.m.name;$('pvTag').textContent=ed.m.tag}
 sheet.addEventListener('input',e=>{if(e.target.id==='eName'||e.target.id==='eTag')livePrev();if(e.target.id==='eCol'){ed.m.color=e.target.value;sheet.querySelectorAll('[data-col]').forEach(x=>x.classList.remove('on'));livePrev()}});
-sheet.addEventListener('change',e=>{if(e.target.id==='pFile'&&e.target.files[0]){pPhoto=e.target.files[0];const th=$('pTh');th.textContent='';th.style.backgroundImage=`url('${URL.createObjectURL(pPhoto)}')`}});
+sheet.addEventListener('change',async e=>{if(e.target.id==='bFiles'){const fs=[...e.target.files].slice(0,10);if(e.target.files.length>10)alert('一次最多 10 张，只拿前面 10 张');for(const f of fs){batch.push({file:f,url:URL.createObjectURL(f),shot:await JalanPhoto.exifDate(f),name:'',price:'',stock:'',kind:'stock',lead:'',descr:''})}reBatch();return}
+ if(e.target.id==='pFile'&&e.target.files[0]){pPhoto=e.target.files[0];const th=$('pTh');th.textContent='';th.style.backgroundImage=`url('${URL.createObjectURL(pPhoto)}')`}});
 sheet.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
  if(f.id==='newF'){const msg=$('nMsg');const name=$('nName').value.trim();if(!name)return;msg.className='msg';msg.textContent='请稍等…';
   const row={name,tag:$('nTag').value.trim(),whatsapp:normWa($('nWa').value),wanted_stall:$('nStall').value?+$('nStall').value:null,greet:'欢迎光临！'};
@@ -206,13 +248,17 @@ sheet.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
   const {error}=await sb.from('merchants').update(row).eq('id',ed.m.id);if(error){msg.className='msg err';msg.textContent=error.message;return}
   Object.assign(ed.m,row);msg.textContent=ed.m.status==='approved'?'保存好了，小街上的摊位已经跟着变。':'保存好了。';return}
  if(f.id==='prodF'){const msg=$('pMsg');msg.className='msg';msg.textContent='保存中…';
-  const pv=$('pPrice').value.trim(),sv=$('pStock').value.trim();const row={merchant_id:ed.m.id,name:$('pName').value.trim(),descr:$('pDesc').value.trim(),price:pv===''?null:Math.round(+pv*100)/100,stock:sv===''?null:Math.max(0,Math.floor(+sv)),active:$('pActive').checked};
-  if(pPhoto){try{const blob=await shrink(pPhoto);const path=me.id+'/'+Date.now()+'.jpg';
+  const pv=$('pPrice').value.trim(),sv=$('pStock').value.trim(),lv=$('pLead').value.trim();const row={merchant_id:ed.m.id,name:$('pName').value.trim(),descr:$('pDesc').value.trim(),price:pv===''?null:Math.round(+pv*100)/100,kind:pKind,stock:pKind==='preorder'||sv===''?null:Math.max(0,Math.floor(+sv)),lead_days:pKind==='preorder'&&lv?Math.min(90,Math.max(1,Math.floor(+lv))):null,active:$('pActive').checked};
+  if(pPhoto){try{row.shot_at=await JalanPhoto.exifDate(pPhoto);const blob=await JalanPhoto.shrink(pPhoto);const path=me.id+'/'+Date.now()+'.jpg';
     const up=await sb.storage.from('product-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(up.error)throw up.error;
     row.photo_url=sb.storage.from('product-photos').getPublicUrl(path).data.publicUrl}catch(err){msg.className='msg err';msg.textContent='照片上传失败：'+(err.message||err);return}}
   let r;if(pId)r=await sb.from('products').update(row).eq('id',pId).select().single();else{row.sort=Math.floor(Date.now()/1000);r=await sb.from('products').insert(row).select().single()}
   if(r.error){msg.className='msg err';msg.textContent=r.error.message;return}
   if(pId)ed.pr=ed.pr.map(p=>p.id===pId?r.data:p);else ed.pr.push(r.data);close();return}
+ if(f.id==='diaryF'){const msg=$('dMsg'),file=$('dFile').files[0];if(!file)return;msg.className='msg';msg.textContent='上传中…';
+  try{const shot=await JalanPhoto.exifDate(file);const blob=await JalanPhoto.shrink(file);const path=me.id+'/d'+Date.now()+'.jpg';const up=await sb.storage.from('product-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(up.error)throw up.error;
+   const r=await sb.from('farm_diary').insert({merchant_id:ed.m.id,crop:$('dCrop').value,note:$('dNote').value.trim(),photo_url:sb.storage.from('product-photos').getPublicUrl(path).data.publicUrl,shot_at:shot}).select().single();if(r.error)throw r.error;
+   ed.dy.push(r.data);reEd()}catch(err){msg.className='msg err';msg.textContent='没成功：'+(err.message||err)}return}
  if(f.id==='faqF'){const msg=$('fMsg');msg.className='msg';msg.textContent='保存中…';
   const row={merchant_id:ed.m.id,q:$('fQ').value.trim(),a:$('fA').value.trim()};
   let r;if(fId)r=await sb.from('faqs').update(row).eq('id',fId).select().single();else{row.sort=Math.floor(Date.now()/1000);r=await sb.from('faqs').insert(row).select().single()}
