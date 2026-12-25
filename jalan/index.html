@@ -59,6 +59,12 @@ button{font:inherit;cursor:pointer}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .card{background:var(--soft);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:4px}
 .card .ic{height:78px;border-radius:12px;display:grid;place-items:center}
+.card .ph{height:auto;aspect-ratio:1/1;background:#fff;overflow:hidden}.card .ph img{width:100%;height:100%;object-fit:contain;display:block}
+.stock{font-size:12px;color:var(--mute)}
+.special{margin-top:10px;background:#ffd23f;color:#2b2f36;border-radius:12px;padding:6px 10px;font-size:14px;font-weight:700}
+.ok{background:light-dark(#e3f6ea,#173524);border-radius:12px;padding:12px;margin-top:12px}.ok b{font-size:18px}
+.ask2 input{width:100%;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--soft);color:var(--ink)}
+.err{color:var(--berry);font-size:14px;margin-top:8px}
 .card h4{margin:4px 0 0;font-size:15px;line-height:1.3}
 .card p{margin:0;font-size:13px;color:var(--mute);line-height:1.4;flex:1}
 .price{font-weight:700;color:var(--berry)}
@@ -302,11 +308,16 @@ function buildShop(s,i){
  for(let k=0;k<6;k++)ball(.055,glow(empty?'#c9c9c9':['#ffd37a','#ff8a8a','#ffd37a','#9fe0ff','#ffd37a','#b8f5a8'][k],empty?.2:1),-W/2+.35+k*(W-.7)/5,1.86,.82,g,6);
  const door=empty?null:back;
  deco[s.kind](g,s);
+ if(s.special)specialBoard(g,s);
  g.traverse(o=>{if(o.isMesh)o.userData.shop=i});shopMeshes.push(g);
  doors.push({x:SHOPX[i],z:1.3,door});
  if(s.keeper){const k=makeChar({shirt:s.keeper.shirt,hair:s.keeper.hair,pants:'#3b4252',skin:'#e9b991'});k.g.position.set(SHOPX[i]+.95,0,-.45);k.g.rotation.y=0;keepers.push({k,i})}
 }
 const Y=.96;
+function specialBoard(g,s){const t=canvasTex(320,400,(c,w,h)=>{c.fillStyle='#2b2f36';c.fillRect(0,0,w,h);c.strokeStyle='#ffd23f';c.lineWidth=10;c.strokeRect(10,10,w-20,h-20);c.fillStyle='#ffd23f';c.textAlign='center';c.font='58px "ZCOOL KuaiLe",sans-serif';c.fillText('今日特价',w/2,92);
+  c.fillStyle='#ffffff';c.font='38px "Noto Sans SC",sans-serif';const txt=String(s.special);let line='',y=170;for(const ch of txt){if(c.measureText(line+ch).width>w-50){c.fillText(line,w/2,y);line=ch;y+=52;if(y>360)break}else line+=ch}if(y<=360)c.fillText(line,w/2,y)});
+ const a=new THREE.Group();a.position.set(W/2-.45,0,1.05);g.add(a);const bm=new THREE.MeshStandardMaterial({map:t,emissive:'#ffffff',emissiveMap:t,emissiveIntensity:.3});
+ const p=new THREE.Mesh(new THREE.BoxGeometry(.62,.78,.04),[mat('#2b2f36'),mat('#2b2f36'),mat('#2b2f36'),mat('#2b2f36'),bm,mat('#2b2f36')]);p.position.y=.44;p.rotation.x=-.16;p.castShadow=true;a.add(p)}
 const deco={
  grocery(g){[[-1.2,'#e8473c'],[-.55,'#f2a516'],[.1,'#7cbf4a']].forEach(([x,c])=>{box(.55,.22,.45,'#b07a43',x,Y+.11,.3,g);for(let j=0;j<5;j++)ball(.08,c,x-.17+(j%3)*.17,Y+.27,.22+(j>2?.16:0),g,6)});
   [-1.3,-.9,-.5,-.1].forEach((x,j)=>box(.26,.34,.18,['#c0392b','#2e7d5b','#e67e22','#c0392b'][j],x,1.62,-1.05,g));box(1.5,.05,.3,'#7a5536',-.7,1.43,-1.05,g)},
@@ -516,9 +527,9 @@ function enterShop(i){const s=SHOPS[i];cur=i;if(s.empty){openSheet(emptyHtml(s))
  if(!S.chats[s.id])S.chats[s.id]=[{f:'shop',t:s.greet}]}
 function renderShop(){const s=SHOPS[cur],cart=cartOf(s.id),n=Object.values(cart).reduce((a,b)=>a+b,0);
  let body='';
- if(tab==='items'){body=(s.coll?collHtml():'')+(cur===farmGi?`<div class="warn" style="margin:0 0 12px">摊位后面就是${esc(s.name)}的梯田菜园，抬头看得到工人在收菜。</div>`:'')+`<div class="grid">${s.items.map(it=>{const q=cart[it.id]||0;return `<div class="card">${it.photo?`<div class="ic" style="background:${s.color} center/cover no-repeat url('${esc(it.photo)}')"></div>`:`<div class="ic" style="background:${s.color}">${icon(it.ic,s.color)}</div>`}<h4>${esc(it.n)}</h4><p>${esc(it.d)}</p><div class="price">${rm(it.p)}</div>
+ if(tab==='items'){body=(s.coll?collHtml():'')+(cur===farmGi?`<div class="warn" style="margin:0 0 12px">摊位后面就是${esc(s.name)}的梯田菜园，抬头看得到工人在收菜。</div>`:'')+`<div class="grid">${s.items.map(it=>{const q=cart[it.id]||0;return `<div class="card">${it.photo?`<div class="ic ph"><img src="${esc(it.photo)}" alt="${esc(it.n)}" loading="lazy"></div>`:`<div class="ic" style="background:${s.color}">${icon(it.ic,s.color)}</div>`}<h4>${esc(it.n)}</h4><p>${esc(it.d)}</p><div class="price">${rm(it.p)}</div>${it.stock!=null?`<div class="stock">剩 ${it.stock} 个</div>`:''}
   <div class="qty">${q?`<button data-a="dec" data-i="${it.id}" aria-label="减少">−</button><span>${q}</span><button data-a="inc" data-i="${it.id}" aria-label="增加">+</button>`:`<button class="add" data-a="inc" data-i="${it.id}">放进袋子</button>`}</div></div>`}).join('')}</div>
-  <p class="note">价格是示例，正式上线前由店家自己填。写着价格面谈的，店家会在 WhatsApp 报价。</p>`}
+  <p class="note">${s.db?'写着价格面谈的，店家会联系你报价。':'价格是示例，正式上线前由店家自己填。写着价格面谈的，店家会在 WhatsApp 报价。'}</p>`}
  else if(tab==='ask'){const log=S.chats[s.id]||[];body=`<div class="chat" id="chat">${log.map(m=>`<div class="msg ${m.f}">${esc(m.t)}</div>`).join('')}</div>
   <div class="chips">${s.faqs.map((f,j)=>`<button data-a="q" data-i="${j}">${esc(f.q)}</button>`).join('')}</div>
   <form class="ask" id="askF"><input id="askIn" placeholder="问店家任何问题" autocomplete="off" enterkeyhint="send"><button>发送</button></form>`}
@@ -526,10 +537,12 @@ function renderShop(){const s=SHOPS[cur],cart=cartOf(s.id),n=Object.values(cart)
   body=lines.length?`${lines.map(it=>`<div class="row"><span>${esc(it.n)} × ${cart[it.id]}</span><b>${it.p==null?'面谈':'RM'+it.p*cart[it.id]}</b></div>`).join('')}
   <div class="tot"><span>合计${talk?'（不含面谈项目）':''}</span><span>RM${tot}</span></div>
   <label class="l" for="noteIn">想跟店家说的话</label><textarea id="noteIn" rows="3" placeholder="例如：颜色、名字、取货日期、地址">${esc(S.notes[s.id]||'')}</textarea>
-  <button class="main wa" data-a="wa">用 WhatsApp 发订单给店家</button><div id="waOut"></div>`
+  ${s.db?`<label class="l" for="cName">你的称呼</label><div class="ask2"><input id="cName" maxlength="40" autocomplete="name" value="${esc(S.cname||'')}" placeholder="例如：陈小姐"></div>
+  <label class="l" for="cTel">电话 / WhatsApp（店家会联系你）</label><div class="ask2"><input id="cTel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" value="${esc(S.ctel||'')}" placeholder="例如 0123456789"></div>
+  <button class="main" data-a="order">下单给 ${esc(s.name)}</button><div id="ordOut"></div>`:`<button class="main wa" data-a="wa">用 WhatsApp 发订单给店家</button><div id="waOut"></div>`}`
   :`<div class="empty">袋子还是空的<br>去「看商品」挑一挑</div>`}
  openSheet(`<div class="shead" style="background:${s.color}"><button class="x" data-a="x" aria-label="关闭">×</button>
-  <h2>${esc(s.name)}${s.sample?'<span class="badge">示例店</span>':s.test?'<span class="badge">测试商家</span>':''}</h2><p>${esc(s.tag)}</p>
+  <h2>${esc(s.name)}${s.sample?'<span class="badge">示例店</span>':s.test?'<span class="badge">测试商家</span>':''}</h2><p>${esc(s.tag)}</p>${s.special?`<div class="special">今日特价：${esc(s.special)}</div>`:''}
   <div class="keeper">${keeperSvg(s)}<div class="say">${esc(s.greet)}</div></div></div>
   <div class="tabs"><button data-t="items" class="${tab==='items'?'on':''}">看商品</button><button data-t="ask" class="${tab==='ask'?'on':''}">问店家</button><button data-t="bag" class="${tab==='bag'?'on':''}">袋子${n?' ('+n+')':''}</button></div>
   <div class="sbody" id="sbody">${body}</div>`);
@@ -544,13 +557,28 @@ sheet.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retu
  if(a==='copy'){const t=$('waText');const done=()=>{b.textContent='已复制'};try{navigator.clipboard.writeText(t.value).then(done,()=>{t.select();done()})}catch(_){t.select()}return}
  if(a==='help0'){closeSheet();return}
  const s=SHOPS[cur];if(!s)return;
- if(a==='inc'||a==='dec'){const c=cartOf(s.id);c[b.dataset.i]=Math.max(0,(c[b.dataset.i]||0)+(a==='inc'?1:-1));if(!c[b.dataset.i])delete c[b.dataset.i];const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
+ if(a==='inc'||a==='dec'){const c=cartOf(s.id);const itm=s.items.find(x=>x.id===b.dataset.i);if(a==='inc'&&itm&&itm.stock!=null&&(c[b.dataset.i]||0)>=itm.stock)return;c[b.dataset.i]=Math.max(0,(c[b.dataset.i]||0)+(a==='inc'?1:-1));if(!c[b.dataset.i])delete c[b.dataset.i];const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
  if(a==='q'){ask(s,s.faqs[+b.dataset.i].q);return}
  if(a==='coll'){const j=+b.dataset.i,k=S.coll.indexOf(j);k<0?S.coll.push(j):S.coll.splice(k,1);const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
  if(a==='wa'){sendWA(s);return}
+ if(a==='order'){placeOrder(s,b);return}
 });
 sheet.addEventListener('submit',e=>{e.preventDefault();const inp=$('askIn');const t=inp.value.trim();if(t){ask(SHOPS[cur],t)}});
-sheet.addEventListener('input',e=>{if(e.target.id==='noteIn'&&cur>=0)S.notes[SHOPS[cur].id]=e.target.value});
+sheet.addEventListener('input',e=>{if(e.target.id==='noteIn'&&cur>=0)S.notes[SHOPS[cur].id]=e.target.value;if(e.target.id==='cName')S.cname=e.target.value;if(e.target.id==='cTel')S.ctel=e.target.value});
+let placing=false;
+async function placeOrder(s,b){if(placing)return;const out=$('ordOut'),tel=($('cTel').value||'').replace(/[^0-9+]/g,'');
+ if(tel.length<8){out.innerHTML='<p class="err">请填电话号码，店家才联系得到你。</p>';return}
+ const c=cartOf(s.id),lines=Object.keys(c).filter(k=>c[k]>0).map(k=>({id:k,qty:c[k]}));if(!lines.length)return;
+ placing=true;b.disabled=true;b.textContent='下单中…';
+ let r;try{r=await sb.rpc('place_order',{mid:s.id,lines,cname:$('cName').value.trim(),contact:tel,cnote:(S.notes[s.id]||'').trim()})}catch(e){r={error:{message:'网络不稳，请再试一次'}}}
+ placing=false;
+ if(r.error||!r.data||!r.data.length){b.disabled=false;b.textContent='下单给 '+s.name;out.innerHTML='<p class="err">'+esc(r.error?r.error.message:'下单没有成功，请再试一次')+'</p>';return}
+ const o=r.data[0],text=orderText(s)+'\n订单号 #'+o.order_no;
+ S.carts[s.id]={};S.notes[s.id]='';updBag();
+ $('sbody').innerHTML=`<div class="ok"><b>订单已经送到 ${esc(s.name)}</b><p>订单号 #${esc(o.order_no)}${+o.order_total?'，合计约 RM'+esc(+o.order_total):''}${o.quote?'（有要报价的项目）':''}。店家会用你留的电话联系你。</p></div>
+  ${s.wa?`<a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${encodeURIComponent(s.wa)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">也用 WhatsApp 告诉店家</a>`:''}
+  <button class="main" data-a="x" style="background:var(--soft);color:var(--ink)">继续逛</button>`;
+ setTimeout(refresh,800)}
 function ask(s,q){const log=S.chats[s.id];log.push({f:'me',t:q});renderShop();
  const chat=$('chat');const ty=document.createElement('div');ty.className='msg shop typing';ty.textContent='店家正在输入…';chat.appendChild(ty);$('sbody').scrollTop=1e6;
  const f=s.faqs.find(f=>f.q===q)||s.faqs.find(f=>f.k&&f.k.some(k=>q.toLowerCase().includes(k.toLowerCase())))||bestFaq(s.faqs,q);
@@ -584,13 +612,14 @@ const KIND={grocery:'grocery',print:'print',toys:'mimodo',flower:'flower',gift:'
 function rentShop(no){return {id:'rent'+no,no,name:'招租中',empty:true,tag:no+' 号摊位 · 等你来开店',color:'#5f6b75',sign:'#ffffff',signInk:'#e2384d',wall:'#d9dde0',roof:'#6f7b84',aw:['#8a959c','#d9dde0'],kind:'empty',keeper:null,greet:''}}
 function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a4f',dark=m.sign_style==='dark',kind=KIND[m.decor]||'gift';
  return {id:m.id,no,name:m.name,tag:m.tag||'',color:c,sign:dark?c:tint(c,.86),signInk:dark?'#ffffff':c,wall:tint(c,.88),roof:c,aw:[c,'#ffffff'],kind,wa:m.whatsapp||'',
-  coll:kind==='mimodo'&&String(m.name).toLowerCase()==='mimodo',keeper:{shirt:c,hair:'#2b2018'},greet:m.greet||'欢迎光临！',
-  items:(m.products||[]).slice().sort((a,b)=>a.sort-b.sort).map(p=>({id:p.id,n:p.name,d:p.descr||'',p:p.price==null?null:+p.price,photo:/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(p.photo_url||'')?p.photo_url:'',ic:KIC[kind]})),
+  db:true,special:m.special||'',coll:kind==='mimodo'&&String(m.name).toLowerCase()==='mimodo',keeper:{shirt:c,hair:'#2b2018'},greet:m.greet||'欢迎光临！',
+  items:(m.products||[]).filter(p=>p.active!==false&&(p.stock==null||p.stock>0)).sort((a,b)=>a.sort-b.sort).map(p=>({id:p.id,n:p.name,d:p.descr||'',p:p.price==null?null:+p.price,stock:p.stock==null?null:+p.stock,photo:/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(p.photo_url||'')?p.photo_url:'',ic:KIC[kind]})),
   faqs:(m.faqs||[]).slice().sort((a,b)=>a.sort-b.sort).map(f=>({q:f.q,a:f.a}))}}
 async function loadDb(){if(!CFG.url||!CFG.key||!window.supabase)return null;
  return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>r(null),8000))])}
 async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:false}});
-  const {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no');
+  let {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock),faqs(id,q,a,sort))').order('no');
+  if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no'));
   if(error||!data||!data.length)return null;return data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no))}catch(_){return null}}
 function clearWorld(){stallGroups.forEach(g=>scene.remove(g));stallGroups.length=0;shopMeshes.length=0;doors.length=0;spin.length=0;steam.length=0;
  keepers.forEach(o=>{scene.remove(o.k.g);if(o.bub)o.bub.remove()});keepers.length=0;

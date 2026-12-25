@@ -15,7 +15,17 @@ function fmtWa(d){return d?'+'+d:''}
 
 if(!C.url||!C.key||!window.supabase){app.innerHTML='<div class="card">还没接上数据库：config.js 里的 Supabase 网址和 key 还没填。</div>';throw new Error('no config')}
 const sb=window.supabase.createClient(C.url,C.key);
-let me=null,admin=false,stalls=[];
+let me=null,admin=false,stalls=[],view='shops',orders=[],newCount=0;
+const OST={new:'新订单',accepted:'已接单',done:'已完成',cancelled:'已取消'};
+const OCHIP={new:'pending',accepted:'demo',done:'approved',cancelled:'rejected'};
+function when(t){const d=new Date(t);return d.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
+function orderCard(o,act){const its=(o.items||[]).map(i=>esc(i.name)+' × '+(+i.qty)+(i.price==null?'（报价）':'')).join('<br>');const tel=String(o.customer_contact||'');const wa=tel.replace(/^\+/,'').replace(/^0/,'60');
+ return `<div class="card"><p style="margin:0"><span class="chip ${OCHIP[o.status]}">${OST[o.status]}</span> <b>#${esc(o.no)}</b> · ${esc(o.merchant?.name||'')} · <small>${esc(when(o.created_at))}</small></p>
+  <p style="margin:8px 0">${its}</p><p style="margin:0"><b>RM${(+o.total).toFixed(2).replace(/\.00$/,'')}</b>${o.has_quote?' + 要报价的项目':''}</p>
+  <p class="note">${esc(o.customer_name||'顾客')} · <a href="tel:${esc(tel)}">${esc(tel)}</a> · <a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>${o.note?'<br>备注：'+esc(o.note):''}</p>
+  ${act&&o.status==='new'?`<div class="two"><button class="btn small" data-a="ost" data-s="accepted" data-id="${esc(o.id)}">接单</button><button class="btn small red" data-a="ost" data-s="cancelled" data-id="${esc(o.id)}">取消订单</button></div>`:''}
+  ${act&&o.status==='accepted'?`<div class="two"><button class="btn small" data-a="ost" data-s="done" data-id="${esc(o.id)}">已完成</button><button class="btn small red" data-a="ost" data-s="cancelled" data-id="${esc(o.id)}">取消订单</button></div>`:''}</div>`}
+async function loadOrders(ids){let q=sb.from('orders').select('*,merchant:merchants(name)').order('created_at',{ascending:false}).limit(200);if(ids)q=q.in('merchant_id',ids.length?ids:['00000000-0000-0000-0000-000000000000']);const {data,error}=await q;orders=data||[];newCount=orders.filter(o=>o.status==='new').length;return error}
 
 /* ---------- 弹窗 ---------- */
 let stack=[];
@@ -50,29 +60,35 @@ let mine=[],all=[];
 async function loadStalls(){const {data}=await sb.from('stalls').select('no,merchant_id').order('no');stalls=data||[]}
 async function render(){if(!me)return;
  await loadStalls();
- const tabs='';
  if(MODE==='admin'){if(!admin){app.innerHTML=`<h2>管理后台</h2><div class="card"><p>这个账号（${esc(me.email)}）不是管理员，进不了管理后台。</p><p class="note">商家请用<a href="merchant.html">商家后台</a>。要换账号，按右上角「登出」。</p></div>`;return}
-  const {data,error}=await sb.rpc('admin_list_merchants');all=data||[];const adm=await sb.rpc('admin_list_admins');
+  const {data,error}=await sb.rpc('admin_list_merchants');all=data||[];const adm=await sb.rpc('admin_list_admins');const oerr=await loadOrders(null);
   const grid=stalls.map(s=>{const m=all.find(x=>x.id===s.merchant_id);return `<div class="row"><div class="tx"><b>${s.no} 号 · ${m?esc(m.name):'招租中'}</b><small>${m?esc(m.owner_email||'没有店主'):'空摊位'}</small></div>${m?`<button class="btn small ghost" data-a="manage" data-id="${esc(m.id)}">管理</button>`:''}</div>`}).join('');
   const waiting=all.filter(m=>m.status==='pending');
   app.innerHTML=`<p class="note" style="margin:4px 2px 0">管理员：${esc(me.email)}</p>
    ${waiting.length?`<h2>等审核（${waiting.length}）</h2><div class="card">${waiting.map(m=>`<div class="row"><div class="tx"><b>${esc(m.name)}</b><small>${m.wanted_stall?'想要 '+m.wanted_stall+' 号 · ':''}${esc(m.owner_email||'')}</small></div><button class="btn small" data-a="manage" data-id="${esc(m.id)}">审核</button></div>`).join('')}</div>`:''}
    <h2>摊位一览</h2><div class="card">${grid}</div>
+   <h2>订单</h2>${oerr?`<div class="card"><p class="note">要先在 Supabase 跑 step4.sql，这里才看得到订单。</p></div>`:`<div class="card">${stalls.map(s=>{const m=all.find(x=>x.id===s.merchant_id);if(!m)return '';const os=orders.filter(o=>o.merchant_id===m.id&&o.status!=='cancelled');return `<div class="row"><div class="tx"><b>${s.no} 号 · ${esc(m.name)}</b><small>${os.length} 单 · 新订单 ${os.filter(o=>o.status==='new').length} · 已完成 ${os.filter(o=>o.status==='done').length}</small></div><b>RM${os.reduce((a,o)=>a+(+o.total),0).toFixed(2).replace(/\.00$/,'')}</b></div>`}).join('')}<p class="note">不算已取消的订单，要报价的项目没有算进金额。</p></div>
+   ${orders.slice(0,30).map(o=>orderCard(o,false)).join('')||'<p class="empty">还没有订单</p>'}`}
    <h2>所有商家</h2>${error?`<div class="card msg err">${esc(error.message)}</div>`:''}<div class="card">${all.length?all.map(m=>`<div class="row"><div class="tx"><b>${esc(m.name)} ${m.is_demo?'<span class="chip demo">示例</span>':`<span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span>`}</b>
    <small>${m.stall?m.stall+' 号摊位':'还没分摊位'}${m.wanted_stall&&!m.stall?' · 想要 '+m.wanted_stall+' 号':''} · ${esc(m.owner_email||'没有店主')}${m.whatsapp?' · '+esc(fmtWa(m.whatsapp)):''}</small></div>
    <button class="btn small" data-a="manage" data-id="${esc(m.id)}">管理</button></div>`).join(''):'<p class="empty">还没有商家</p>'}</div>
    <div class="card"><b>摊位数量</b><p class="note">现在有 ${stalls.length} 个摊位，其中 ${stalls.filter(s=>!s.merchant_id).length} 个招租中。</p><div class="two"><input id="stallN" type="number" min="1" max="40" value="${stalls.length}"><button class="btn" data-a="stallN">改摊位数</button></div><p class="note">只能加，不会删掉已有的摊位。</p></div>
    <h2>管理员</h2><div class="card">${adm.error?`<p class="note">要先在 Supabase 跑 step3.sql，这里才能用。</p>`:(adm.data||[]).map(x=>`<div class="row"><div class="tx"><b>${esc(x.email)}</b>${x.email===me.email?'<small>你自己</small>':''}</div>${(adm.data||[]).length>1?`<button class="btn small red" data-a="rmAdmin" data-email="${esc(x.email)}">移除</button>`:''}</div>`).join('')}
    ${adm.error?'':`<label for="newAdmin">新增管理员（对方要先在商家后台注册）</label><div class="two"><input id="newAdmin" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="addAdmin">新增</button></div><p class="msg" id="admMsg"></p>`}</div>`;return}
- const {data}=await sb.from('merchants').select('id,name,tag,color,sign_style,decor,greet,whatsapp,wanted_stall,status,is_demo').eq('owner',me.id).order('created_at');
- mine=data||[];
- app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p><h2>我的摊位</h2>${mine.length?mine.map(m=>{const st=stalls.find(s=>s.merchant_id===m.id);return `<div class="card"><div class="shop"><div class="sign" style="${signCss(m)}"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></div></div>
+ const {data}=await sb.from('merchants').select('*').eq('owner',me.id).order('created_at');
+ mine=data||[];const oerr=await loadOrders(mine.map(m=>m.id));
+ const tabs=`<div class="tabs" style="margin-top:12px"><button data-v="shops" class="${view==='shops'?'on':''}">我的摊位</button><button data-v="orders" class="${view==='orders'?'on':''}">订单${newCount?' ('+newCount+' 新)':''}</button></div>`;
+ if(view==='orders'){const groups=[['new','新订单'],['accepted','已接单'],['done','已完成'],['cancelled','已取消']];
+  app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p>${tabs}${oerr?`<div class="card"><p class="note">订单功能还没开好：管理员要先在 Supabase 跑 step4.sql。</p></div>`:orders.length?groups.map(([k,t])=>{const os=orders.filter(o=>o.status===k);return os.length?`<h2>${t}（${os.length}）</h2>`+os.map(o=>orderCard(o,true)).join(''):''}).join(''):'<div class="card"><p class="empty">还没有订单。顾客在小街你的摊位下单，就会出现在这里。</p></div>'}`;return}
+ app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p>${tabs}<h2>我的摊位</h2>${mine.length?mine.map(m=>{const st=stalls.find(s=>s.merchant_id===m.id);return `<div class="card"><div class="shop"><div class="sign" style="${signCss(m)}"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></div></div>
   <p class="msg"><span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span> ${st?st.no+' 号摊位，在小街上看得到':m.status==='pending'?'等管理员审核和分摊位'+(m.wanted_stall?'（你想要 '+m.wanted_stall+' 号）':''):m.status==='approved'?'已通过，等分摊位':'请联系管理员'}</p>
   <button class="btn full" data-a="edit" data-id="${esc(m.id)}">布置摊位</button></div>`}).join(''):`<div class="card"><p>你还没有摊位。先申请一个，填好招牌和产品，管理员通过后就会出现在小街上。</p></div>`}
   <button class="btn full" data-a="new">＋ 申请新摊位</button>
   <p class="note" style="margin-top:14px">招租中的摊位：${stalls.filter(s=>!s.merchant_id).map(s=>s.no+' 号').join('、')||'暂时没有'}</p>`}
 app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.v){view=b.dataset.v;render();return}
  const a=b.dataset.a;
+ if(a==='ost'){const st=b.dataset.s;if(st==='cancelled'&&!confirm('确定取消这张订单？库存会加回去。'))return;b.disabled=true;const {error}=await sb.from('orders').update({status:st}).eq('id',b.dataset.id);if(error){alert(error.message);b.disabled=false;return}render();return}
  if(a==='new')openNew();
  if(a==='edit')openEditor(b.dataset.id);
  if(a==='manage')openManage(b.dataset.id);
@@ -106,11 +122,12 @@ function editorHtml(){const m=ed.m,c=isHex(m.color)?m.color:'#2f7a4f';const assi
   <label>招牌颜色</label><div class="sw">${COLORS.map(x=>`<button type="button" data-col="${x}" class="${x.toLowerCase()===c.toLowerCase()?'on':''}" style="background:${x}" aria-label="颜色 ${x}"></button>`).join('')}<input type="color" id="eCol" value="${c}" style="width:52px;height:40px;padding:2px" aria-label="自己挑颜色"></div>
   <label>招牌样式</label><div class="opts" style="grid-template-columns:1fr 1fr"><button type="button" data-ss="light" class="${m.sign_style!=='dark'?'on':''}">浅底彩字</button><button type="button" data-ss="dark" class="${m.sign_style==='dark'?'on':''}">彩底白字</button></div>
   <label>摊位上摆什么</label><div class="opts">${DECOR.map(([k,t])=>`<button type="button" data-dc="${k}" class="${m.decor===k?'on':''}">${t}</button>`).join('')}</div>
+  <label for="eSpecial">今日特价（会显示在小街你的摊位上，空着就不显示）</label><input id="eSpecial" maxlength="40" value="${esc(m.special||'')}" placeholder="例如：草莓一盒 RM10，只限今天">
   <label for="eGreet">客人进来时你说的话</label><textarea id="eGreet" rows="2" maxlength="80" placeholder="例如：欢迎！今天的草莓很甜，要试试吗？">${esc(m.greet)}</textarea>
   <label for="eWa">WhatsApp 号码</label><input id="eWa" inputmode="tel" value="${esc(m.whatsapp?'0'+m.whatsapp.replace(/^60/,''):'')}" placeholder="例如 0123456789">
   ${assigned?`<p class="note">你在 ${assigned.no} 号摊位。</p>`:`<label for="eStall">想要哪个摊位</label><select id="eStall">${freeOpts(m.wanted_stall)}</select>`}
   <button class="btn full">保存招牌</button><p class="msg" id="sMsg"></p></form>`;
- if(edTab==='prod')body=`<div class="card">${ed.pr.length?ed.pr.map(p=>`<div class="row"><div class="th" style="${p.photo_url?`background-image:url('${esc(p.photo_url)}')`:''}"></div><div class="tx"><b>${esc(p.name)}</b><small>${p.price==null?'价格面谈':'RM'+(+p.price)}${p.descr?' · '+esc(p.descr):''}</small></div><button class="btn small ghost" data-a="pedit" data-id="${esc(p.id)}">改</button></div>`).join(''):'<p class="empty">还没有产品</p>'}</div>
+ if(edTab==='prod')body=`<div class="card">${ed.pr.length?ed.pr.map(p=>`<div class="row"><div class="th" style="${p.photo_url?`background-image:url('${esc(p.photo_url)}')`:''}"></div><div class="tx"><b>${esc(p.name)}</b><small>${p.active===false?'<span class="chip rejected">已下架</span> ':p.stock===0?'<span class="chip pending">卖完了</span> ':''}${p.price==null?'价格面谈':'RM'+(+p.price)}${p.stock!=null?' · 剩 '+p.stock+' 个':''}</small></div><button class="btn small ghost" data-a="ptog" data-id="${esc(p.id)}">${p.active===false?'上架':'下架'}</button><button class="btn small ghost" data-a="pedit" data-id="${esc(p.id)}">改</button></div>`).join(''):'<p class="empty">还没有产品</p>'}</div>
   <button class="btn full" data-a="padd">＋ 加产品</button><p class="note">最多 20 个产品。价钱空着，客人会看到「价格面谈」。</p>`;
  if(edTab==='faq')body=`<div class="card">${ed.fq.length?ed.fq.map(f=>`<div class="row"><div class="tx"><b>${esc(f.q)}</b><small>${esc(f.a)}</small></div><button class="btn small ghost" data-a="fedit" data-id="${esc(f.id)}">改</button></div>`).join(''):'<p class="empty">还没有问答</p>'}</div>
   <button class="btn full" data-a="fadd">＋ 加问答</button><p class="note">客人在店里点「问店家」会看到这些问题，点一下就有你的回答。最多 10 个。</p>`;
@@ -125,6 +142,8 @@ function prodHtml(p){return head(p?'改产品':'加产品')+`<div class="sbd"><f
  <label for="pName">名字（最多 30 字）</label><input id="pName" maxlength="30" required value="${esc(p?.name||'')}">
  <label for="pDesc">简单介绍</label><input id="pDesc" maxlength="80" value="${esc(p?.descr||'')}">
  <label for="pPrice">价钱 RM（空着就是价格面谈）</label><input id="pPrice" type="number" inputmode="decimal" min="0" step="0.01" value="${p&&p.price!=null?+p.price:''}">
+ <label for="pStock">库存（空着就是不限；卖到 0 会自动从小街消失）</label><input id="pStock" type="number" inputmode="numeric" min="0" step="1" value="${p&&p.stock!=null?p.stock:''}">
+ <label style="display:flex;gap:10px;align-items:center"><input id="pActive" type="checkbox" style="width:22px;height:22px" ${!p||p.active!==false?'checked':''}> 上架（顾客看得到）</label>
  <button class="btn full">保存</button><p class="msg" id="pMsg"></p>${p?'<button type="button" class="btn full red" data-a="pdel">删除这个产品</button>':''}</form></div>`}
 function faqHtml(f){return head(f?'改问答':'加问答')+`<div class="sbd"><form id="faqF" class="card">
  <label for="fQ">客人可能问的问题（最多 40 字）</label><input id="fQ" maxlength="40" required value="${esc(f?.q||'')}" placeholder="例如：可以送货吗？">
@@ -156,6 +175,7 @@ sheet.addEventListener('click',async e=>{const b=e.target.closest('button');if(!
  if(b.dataset.dc){ed.m.decor=b.dataset.dc;sheet.querySelectorAll('[data-dc]').forEach(x=>x.classList.toggle('on',x===b));return}
  const a=b.dataset.a;
  if(a==='padd'){pId=null;pPhoto=null;open(prodHtml(null));onBack=reEd;return}
+ if(a==='ptog'){const p=ed.pr.find(x=>x.id===b.dataset.id);const {data,error}=await sb.from('products').update({active:p.active===false}).eq('id',p.id).select().single();if(error){alert(error.message);return}ed.pr=ed.pr.map(x=>x.id===p.id?data:x);reEd();return}
  if(a==='pedit'){pId=b.dataset.id;pPhoto=null;open(prodHtml(ed.pr.find(p=>p.id===pId)));onBack=reEd;return}
  if(a==='fadd'){fId=null;open(faqHtml(null));onBack=reEd;return}
  if(a==='fedit'){fId=b.dataset.id;open(faqHtml(ed.fq.find(f=>f.id===fId)));onBack=reEd;return}
@@ -181,12 +201,12 @@ sheet.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
   const {data,error}=await sb.from('merchants').insert(row).select('id').single();if(error){msg.className='msg err';msg.textContent=error.message;return}
   await openEditor(data.id);return}
  if(f.id==='signF'){const msg=$('sMsg');msg.className='msg';msg.textContent='保存中…';
-  const row={name:$('eName').value.trim(),tag:$('eTag').value.trim(),color:ed.m.color,sign_style:ed.m.sign_style,decor:ed.m.decor,greet:$('eGreet').value.trim(),whatsapp:normWa($('eWa').value)};
+  const row={name:$('eName').value.trim(),tag:$('eTag').value.trim(),special:$('eSpecial').value.trim(),color:ed.m.color,sign_style:ed.m.sign_style,decor:ed.m.decor,greet:$('eGreet').value.trim(),whatsapp:normWa($('eWa').value)};
   if($('eStall'))row.wanted_stall=$('eStall').value?+$('eStall').value:null;
   const {error}=await sb.from('merchants').update(row).eq('id',ed.m.id);if(error){msg.className='msg err';msg.textContent=error.message;return}
   Object.assign(ed.m,row);msg.textContent=ed.m.status==='approved'?'保存好了，小街上的摊位已经跟着变。':'保存好了。';return}
  if(f.id==='prodF'){const msg=$('pMsg');msg.className='msg';msg.textContent='保存中…';
-  const pv=$('pPrice').value.trim();const row={merchant_id:ed.m.id,name:$('pName').value.trim(),descr:$('pDesc').value.trim(),price:pv===''?null:Math.round(+pv*100)/100};
+  const pv=$('pPrice').value.trim(),sv=$('pStock').value.trim();const row={merchant_id:ed.m.id,name:$('pName').value.trim(),descr:$('pDesc').value.trim(),price:pv===''?null:Math.round(+pv*100)/100,stock:sv===''?null:Math.max(0,Math.floor(+sv)),active:$('pActive').checked};
   if(pPhoto){try{const blob=await shrink(pPhoto);const path=me.id+'/'+Date.now()+'.jpg';
     const up=await sb.storage.from('product-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(up.error)throw up.error;
     row.photo_url=sb.storage.from('product-photos').getPublicUrl(path).data.publicUrl}catch(err){msg.className='msg err';msg.textContent='照片上传失败：'+(err.message||err);return}}
@@ -203,7 +223,8 @@ sheet.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
 /* ---------- 启动 ---------- */
 async function boot(){const {data}=await sb.auth.getSession();me=data.session?.user||null;
  if(!me){$('outBtn').hidden=true;authView();return}
- $('outBtn').hidden=false;const r=await sb.rpc('is_admin');admin=!!r.data;await render()}
+ $('outBtn').hidden=false;const r=await sb.rpc('is_admin');admin=!!r.data;await render();
+ if(!window.__oc){window.__oc=sb.channel('orders').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{clearTimeout(window.__ot);window.__ot=setTimeout(()=>{if(!stack.length)render()},800)}).subscribe()}}
 sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){me=null}});
 boot();
 }
