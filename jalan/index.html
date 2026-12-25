@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>金马伦小街 第一版</title>
+<meta name="claude:search" content="一个能在手机上玩的 3D 逛街小游戏：你控制一个小人在高原小街上走来走去，这是一条晚上的高原夜市，有杂货、印刷、3D 打印定制、花店等摊位和招租中的空摊位，可以看招牌和产品、问店家问题、看收藏系列，再把想买的东西整理成 WhatsApp 订单发给店家。画面是低多边形卡通风格，有梯田菜园、星空、红灯笼和串灯。类似虚拟商店街、游戏化的网上市集。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+ --tea:#1f5c45;--tea2:#2e7d5b;--berry:#e2384d;--sun:#ffc94a;
+ --bg:light-dark(#ffffff,#121a16);--ink:light-dark(#14201a,#eef4ef);
+ --soft:light-dark(#f1f6f2,#1c2822);--line:light-dark(#dbe6de,#2c3b33);--mute:light-dark(#5b6b62,#a3b5aa)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2448}
+body{font:16px/1.55 "Noto Sans SC",system-ui,sans-serif;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none}
+button{font:inherit;cursor:pointer}
+#game{position:fixed;inset:0;display:block;width:100%;height:100%}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;pointer-events:none}
+.brand{pointer-events:auto;background:rgba(20,40,32,.78);color:#fff;border-radius:16px;padding:6px 14px 7px;backdrop-filter:blur(6px)}
+.brand b{font:400 22px/1.1 "ZCOOL KuaiLe",sans-serif;display:block}
+.brand small{font-size:12px;opacity:.8}
+.hud .sp{flex:1}
+.hbtn{pointer-events:auto;min-width:44px;height:44px;border:0;border-radius:22px;background:rgba(255,255,255,.92);color:var(--tea);font-weight:700;padding:0 14px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.hbtn .n{display:inline-block;min-width:20px;height:20px;border-radius:10px;background:var(--berry);color:#fff;font-size:12px;line-height:20px;margin-left:4px}
+#joy{position:fixed;left:calc(env(safe-area-inset-left) + 22px);bottom:calc(env(safe-area-inset-bottom) + 26px);width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.7);touch-action:none}
+#knob{position:absolute;left:37px;top:37px;width:50px;height:50px;border-radius:50%;background:#fff;box-shadow:0 3px 10px rgba(0,0,0,.25);transition:transform .08s}
+#joy.on #knob{transition:none}
+#enter{position:fixed;right:calc(env(safe-area-inset-right) + 16px);bottom:calc(env(safe-area-inset-bottom) + 44px);max-width:60vw;border:0;border-radius:28px;background:var(--berry);color:#fff;font-weight:700;padding:12px 20px;min-height:56px;box-shadow:0 6px 18px rgba(226,56,77,.45);display:none;animation:pop .9s ease-in-out infinite alternate}
+#enter small{display:block;font-weight:400;font-size:12px;opacity:.9}
+@keyframes pop{to{transform:translateY(-4px)}}
+.tip{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 168px);background:rgba(20,40,32,.8);color:#fff;font-size:13px;padding:6px 12px;border-radius:14px;pointer-events:none;white-space:nowrap;transition:opacity .4s}
+.bub{position:fixed;left:0;top:0;transform:translate(-50%,-100%);background:#fff;color:#14201a;font-size:13px;padding:5px 10px;border-radius:12px;white-space:nowrap;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.18);transition:opacity .3s}
+.bub:after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:#fff}
+.bub.me{background:var(--sun)}.bub.me:after{border-top-color:var(--sun)}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#1f5c45;color:#fff;text-align:center;z-index:50;transition:opacity .5s}
+#load b{font:400 40px/1.1 "ZCOOL KuaiLe",sans-serif;display:block;margin-bottom:8px}
+/* modal */
+#ov{position:fixed;inset:0;background:rgba(10,20,15,.45);display:none;z-index:20;align-items:flex-end;justify-content:center}
+#ov.open{display:flex}
+.sheet{background:var(--bg);color:var(--ink);width:100%;max-width:540px;max-height:90vh;max-height:90dvh;border-radius:22px 22px 0 0;display:flex;flex-direction:column;overflow:hidden;animation:up .25s ease-out;user-select:text;-webkit-user-select:text;touch-action:auto}
+@media(min-width:700px){#ov{align-items:center}.sheet{border-radius:22px;max-height:84vh}}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+.shead{position:relative;padding:18px 18px 14px;color:#fff}
+.shead h2{margin:0;font:400 32px/1.1 "ZCOOL KuaiLe",sans-serif}
+.shead p{margin:4px 0 0;font-size:14px;opacity:.92}
+.x{position:absolute;right:10px;top:10px;width:44px;height:44px;border:0;border-radius:22px;background:rgba(255,255,255,.22);color:#fff;font-size:22px;line-height:44px}
+.badge{display:inline-block;font-size:12px;background:rgba(255,255,255,.25);border-radius:10px;padding:1px 8px;margin-left:6px;vertical-align:middle;font-family:"Noto Sans SC",sans-serif}
+.keeper{display:flex;gap:10px;align-items:flex-end;margin-top:12px}
+.keeper svg{flex:none}
+.say{background:#fff;color:#14201a;border-radius:14px 14px 14px 4px;padding:8px 12px;font-size:14px}
+.tabs{display:flex;border-bottom:1px solid var(--line);background:var(--bg)}
+.tabs button{flex:1;border:0;background:none;color:var(--mute);padding:12px 4px;min-height:48px;font-weight:500;border-bottom:3px solid transparent}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--berry);font-weight:700}
+.sbody{overflow-y:auto;padding:14px 16px 20px;flex:1;-webkit-overflow-scrolling:touch}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.card{background:var(--soft);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.card .ic{height:78px;border-radius:12px;display:grid;place-items:center}
+.card h4{margin:4px 0 0;font-size:15px;line-height:1.3}
+.card p{margin:0;font-size:13px;color:var(--mute);line-height:1.4;flex:1}
+.price{font-weight:700;color:var(--berry)}
+.qty{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px}
+.qty button{width:40px;height:40px;border-radius:20px;border:0;background:var(--tea);color:#fff;font-size:20px;line-height:40px}
+.qty button.add{width:auto;flex:1;font-size:15px;border-radius:20px}
+.qty span{font-weight:700;min-width:20px;text-align:center}
+.note{font-size:12px;color:var(--mute);margin:12px 2px 0}
+.chat{display:flex;flex-direction:column;gap:8px;min-height:120px}
+.msg{max-width:84%;padding:8px 12px;border-radius:16px;font-size:15px;white-space:pre-wrap}
+.msg.shop{background:var(--soft);align-self:flex-start;border-bottom-left-radius:4px}
+.msg.me{background:var(--tea);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.msg.typing{color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chips button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:18px;padding:8px 12px;min-height:40px;font-size:14px}
+.ask{display:flex;gap:8px;position:sticky;bottom:-20px;background:var(--bg);padding:8px 0 4px}
+.ask input,textarea{flex:1;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--soft);color:var(--ink);width:100%}
+.ask button,.main{border:0;border-radius:14px;background:var(--tea);color:#fff;font-weight:700;padding:0 16px;min-height:48px}
+.main{width:100%;margin-top:12px;font-size:16px}
+.main.wa{background:#1fa855}
+.row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row b{white-space:nowrap}
+.tot{display:flex;justify-content:space-between;font-size:18px;font-weight:700;padding:12px 0}
+.empty{color:var(--mute);text-align:center;padding:24px 0}
+label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
+.out{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;white-space:pre-wrap;margin-top:10px}
+.warn{background:light-dark(#fff4d6,#3a3115);border-radius:12px;padding:10px 12px;font-size:14px;margin-top:12px}
+.coll{background:light-dark(#fff1f2,#2a1a1d);border-radius:16px;padding:12px;margin-bottom:14px}
+.coll h3{margin:0;font:400 20px/1.2 "ZCOOL KuaiLe",sans-serif;color:var(--berry)}
+.coll p{margin:4px 0 10px;font-size:13px;color:var(--mute)}
+.cgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cgrid button{border:2px dashed var(--line);background:var(--bg);border-radius:14px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;font-size:12px;color:var(--mute);min-height:88px}
+.cgrid button.on{border:2px solid var(--berry);color:var(--ink);font-weight:700}
+.bar{height:10px;border-radius:5px;background:var(--line);margin-top:12px;overflow:hidden}.bar i{display:block;height:100%;background:var(--berry);transition:width .3s}
+.coll .cn{margin:6px 0 0;color:var(--ink);font-weight:500}
+.list button{display:flex;width:100%;align-items:center;gap:12px;border:0;background:var(--soft);color:var(--ink);border-radius:16px;padding:10px 12px;margin-bottom:8px;text-align:left;min-height:60px}
+.list .dot{width:40px;height:40px;border-radius:12px;flex:none}
+.list b{display:block;font-size:16px}.list small{color:var(--mute)}
+.help h2{font:400 30px/1.15 "ZCOOL KuaiLe",sans-serif;margin:0 0 8px;color:var(--tea)}
+:root[data-theme=dark] .help h2{color:#7fd3a8}
+.help ol{padding-left:22px;margin:8px 0}.help li{margin:6px 0}
+@media (prefers-reduced-motion:reduce){#enter{animation:none}.sheet{animation:none}}
+</style>
+</head>
+<body>
+<div id="load"><div><b>金马伦小街</b>正在搭街道…</div></div>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="brand"><b>金马伦小街</b><small>Brinchang 夜市</small></div>
+ <div class="sp"></div>
+ <button class="hbtn" id="bagBtn" aria-label="购物袋">袋子<span class="n" id="bagN" hidden>0</span></button>
+ <button class="hbtn" id="listBtn">摊位</button>
+ <button class="hbtn" id="helpBtn" aria-label="玩法">?</button>
+</div>
+<div id="joy" aria-label="摇杆"><div id="knob"></div></div>
+<div class="tip" id="tip">左下角摇杆走路，也可以点地面或点摊位</div>
+<button id="enter"></button>
+<div id="ov"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+{
+/* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
+const CFG=window.JALAN||{};
+const WA_ALEX = CFG.rentWa||'60176541400';   // 租摊位联系号码
+let SHOPS = [
+ {id:'kedai19',name:'KEDAI 19',tag:'杂货 · 零食 · 缴费充值',color:'#2f7a4f',sign:'#f4f1e6',signInk:'#1f5c45',wall:'#f2ede1',roof:'#2f7a4f',aw:['#2f7a4f','#ffffff'],kind:'grocery',wa:'',
+  keeper:{shirt:'#2f7a4f',hair:'#2b2018'},greet:'欢迎来 KEDAI 19！天冷要不要来杯热的高原茶？',
+  items:[
+   {id:'tea',n:'高原红茶 一包',d:'金马伦本地茶园的红茶，送人自用都好',p:12,ic:'cup'},
+   {id:'jam',n:'草莓果酱',d:'本地草莓做的，抹面包刚好',p:15,ic:'jar'},
+   {id:'veg',n:'高原蔬菜',d:'摊位后面菜园今早收的，按公斤',p:6,ic:'bag'},
+   {id:'snack',n:'零食饮料组合',d:'上山野餐、开车路上吃',p:20,ic:'bag'},
+   {id:'topup',n:'缴费 / 手机充值',d:'水电、手机预付卡，来店里帮你办',p:null,ic:'phone'}],
+  faqs:[
+   {q:'几点开到几点？',a:'营业时间还没填，正式上线前我会写清楚。',k:['几点','营业','开门','关门','时间']},
+   {q:'可以帮我缴水电吗？',a:'可以，带账单来店里就帮你办好。',k:['缴','水电','账单','bill']},
+   {q:'有什么金马伦手信推荐？',a:'高原红茶加草莓果酱最受欢迎，包装好可以直接送人。',k:['手信','推荐','送人','礼物']},
+   {q:'可以送货吗？',a:'附近可以商量，下单时在备注写地址，我在 WhatsApp 回你。',k:['送货','外送','delivery','送']}]},
+ {id:'cft',name:'CFT 印刷',tag:'复印 · 过胶 · 装订 · 贴纸',color:'#1d5fa8',sign:'#1d5fa8',signInk:'#ffffff',wall:'#e9eef5',roof:'#16467d',aw:['#1d5fa8','#ffd23f'],kind:'print',wa:'',
+  keeper:{shirt:'#1d5fa8',hair:'#1a1a1a'},greet:'要印什么？文件发过来，几分钟就好。',
+  items:[
+   {id:'a4',n:'彩色打印 A4',d:'每页计，正面原装碳粉',p:1,ic:'paper'},
+   {id:'lam',n:'过胶',d:'证件、菜单、海报都可以',p:3,ic:'sheet'},
+   {id:'stk',n:'定制贴纸',d:'logo、包装封口贴，按张计',p:5,ic:'star'},
+   {id:'menu',n:'菜单 / 海报设计',d:'给我你的菜色和照片，我帮你排版',p:null,ic:'menu'}],
+  faqs:[
+   {q:'文件怎么给你？',a:'下单后在 WhatsApp 直接发文件或照片给我就可以。',k:['文件','发','pdf','照片','怎么给']},
+   {q:'贴纸最少印多少？',a:'一张起都可以，越多越便宜，告诉我数量我报价。',k:['最少','贴纸','数量','多少']},
+   {q:'多久可以拿？',a:'复印过胶一般当天，贴纸和设计看数量，约 1 到 3 天。',k:['多久','几天','拿','快']},
+   {q:'可以帮我设计吗？',a:'可以，菜单、海报、贴纸都能设计，先聊你要的感觉。',k:['设计','排版','logo']}]},
+ {id:'mimodo',coll:true,name:'mimodo',tag:'3D 打印定制 · 把想法印出来',color:'#e2384d',sign:'#fff6ea',signInk:'#e2384d',wall:'#fde8ea',roof:'#e2384d',aw:['#e2384d','#ffffff'],kind:'mimodo',wa:'',
+  keeper:{shirt:'#ffc94a',hair:'#3a2618'},greet:'嗨！想做什么小东西？照片、草图、一句话都可以。',
+  items:[
+   {id:'key',n:'名字钥匙圈',d:'多色一体打印，名字或小图案',p:15,ic:'key'},
+   {id:'fig',n:'照片变公仔',d:'给一张照片，做成桌上小摆件',p:null,ic:'figure'},
+   {id:'souv',n:'金马伦纪念小物',d:'茶园、草莓造型的小纪念品',p:12,ic:'cube'},
+   {id:'gift',n:'开店 / 生日礼物摆件',d:'按你的故事定制，附礼盒',p:null,ic:'gift'},
+   {id:'blind',n:'高原小伙伴 单款',d:'系列 6 款之一，随机出',p:12,ic:'figure'},
+   {id:'set',n:'高原小伙伴 整套 6 款',d:'一次收齐，附展示架',p:null,ic:'gift'}],
+  faqs:[
+   {q:'做一个要多久？',a:'简单的钥匙圈 2 到 3 天，公仔要先建模，大约 1 到 2 星期。',k:['多久','几天','时间','快']},
+   {q:'要给你什么资料？',a:'一张清楚的照片或草图，加上大小和颜色，我先给你看预览。',k:['资料','照片','草图','给你']},
+   {q:'可以多种颜色吗？',a:'可以，我们有四个打印头的机器，可以一次印多种颜色。',k:['颜色','多色','彩色']},
+   {q:'价钱怎么算？',a:'看大小、用料和打印时间。把想法告诉我，我算好报价给你。',k:['价钱','价格','多少钱','报价','贵']}]},
+ {id:'flora',name:'雾里花坊',sample:true,tag:'花束 · 插花 · 小盆栽',color:'#b5487a',sign:'#ffe4ef',signInk:'#a03466',wall:'#fff1f5',roof:'#b5487a',aw:['#e87aa8','#ffffff'],kind:'flower',wa:'',
+  keeper:{shirt:'#f2a1c0',hair:'#5a3a22'},greet:'这是示例花店，让你看看花店进驻后的样子。想送花给谁？',
+  items:[
+   {id:'b1',n:'小花束',d:'5 到 7 枝，适合约会、探望',p:45,ic:'flower'},
+   {id:'b2',n:'大花束',d:'15 枝以上，生日、纪念日',p:120,ic:'flower'},
+   {id:'box',n:'花盒',d:'方便摆桌上，不用插瓶',p:80,ic:'gift'},
+   {id:'pot',n:'多肉小盆栽',d:'好养，放办公桌',p:18,ic:'pot'}],
+  faqs:[
+   {q:'送妈妈推荐什么？',a:'康乃馨配一点满天星很温柔，预算 RM45 到 RM80 都做得到。',k:['妈妈','母亲','长辈']},
+   {q:'可以看看颜色吗？',a:'可以，下单后我在 WhatsApp 发几种配色照片给你挑。',k:['颜色','配色','看','照片']},
+   {q:'今天可以拿吗？',a:'中午前下单，下午可以拿。',k:['今天','几时','拿','急']},
+   {q:'可以写卡片吗？',a:'可以，在购物袋备注写你想说的话，我帮你写上去。',k:['卡片','写','字']}]},
+ {id:'testA',name:'测试商家 A',test:true,tag:'店名和产品等商家提供',color:'#7a4fc0',sign:'#f1e9ff',signInk:'#5b34a3',wall:'#efe7fb',roof:'#7a4fc0',aw:['#7a4fc0','#ffffff'],kind:'test',wa:'',
+  keeper:{shirt:'#7a4fc0',hair:'#1f1a17'},greet:'我是测试商家，店名和产品很快就换上，先进来看看吧。',
+  items:[
+   {id:'p1',n:'产品 1（待上架）',d:'商家资料准备中',p:null,ic:'bag'},
+   {id:'p2',n:'产品 2（待上架）',d:'商家资料准备中',p:null,ic:'star'}],
+  faqs:[
+   {q:'你们卖什么？',a:'我是测试商家，产品资料很快上架。',k:['卖什么','卖','产品','有什么']},
+   {q:'怎么下单？',a:'把想要的放进袋子，再用 WhatsApp 发给我就可以。',k:['下单','买','怎么']}]},
+ {id:'testB',name:'测试商家 B',test:true,tag:'店名和产品等商家提供',color:'#d9731e',sign:'#fff0de',signInk:'#b85a10',wall:'#fdf0e2',roof:'#d9731e',aw:['#d9731e','#ffffff'],kind:'test',wa:'',
+  keeper:{shirt:'#d9731e',hair:'#3b2716'},greet:'我是测试商家，店名和产品很快就换上，先进来看看吧。',
+  items:[
+   {id:'p1',n:'产品 1（待上架）',d:'商家资料准备中',p:null,ic:'gift'},
+   {id:'p2',n:'产品 2（待上架）',d:'商家资料准备中',p:null,ic:'cup'}],
+  faqs:[
+   {q:'你们卖什么？',a:'我是测试商家，产品资料很快上架。',k:['卖什么','卖','产品','有什么']},
+   {q:'怎么下单？',a:'把想要的放进袋子，再用 WhatsApp 发给我就可以。',k:['下单','买','怎么']}]},
+ {id:'rent5',name:'招租中',empty:true,no:5,tag:'5 号摊位 · 等你来开店',color:'#5f6b75',sign:'#ffffff',signInk:'#e2384d',wall:'#d9dde0',roof:'#6f7b84',aw:['#8a959c','#d9dde0'],kind:'empty',keeper:null,greet:''},
+ {id:'rent8',name:'招租中',empty:true,no:8,tag:'8 号摊位 · 等你来开店',color:'#5f6b75',sign:'#ffffff',signInk:'#e2384d',wall:'#d9dde0',roof:'#6f7b84',aw:['#8a959c','#d9dde0'],kind:'empty',keeper:null,greet:''}
+];
+const ORDER=['kedai19','cft','mimodo','testA','rent5','flora','testB','rent8'];
+SHOPS.sort((a,b)=>ORDER.indexOf(a.id)-ORDER.indexOf(b.id));
+SHOPS.forEach((s,i)=>s.no=i+1);
+const SERIES=[{n:'茶园小熊',c:'#b07a43'},{n:'草莓兔',c:'#ff8aa8'},{n:'雾里猫头鹰',c:'#9aa6b8'},{n:'茶叶小狗',c:'#e8c27a'},{n:'高原蜜蜂',c:'#ffd23f'},{n:'蓝蝴蝶',c:'#6fb6ff'}];
+const SHORT={kedai19:'欢迎光临！',cft:'要印什么？',mimodo:'想做什么小东西？',flora:'示例花店，进来看看',testA:'测试商家，进来看看',testB:'测试商家，进来看看'};
+
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rm=p=>p==null?'价格面谈':'RM'+p;
+
+/* ===== 状态（换版本时保留） ===== */
+let S={carts:{},notes:{},chats:{},coll:[],px:null,pz:2.6};
+const save=()=>({carts:S.carts,notes:S.notes,chats:S.chats,coll:S.coll,px:+P.pos.x.toFixed(2),pz:+P.pos.z.toFixed(2)});
+
+/* ===== 3D ===== */
+const cv=$('game');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio||1,1.75));
+R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+R.outputEncoding=THREE.sRGBEncoding;
+const scene=new THREE.Scene();
+const SKY=new THREE.Color('#1d2448');
+scene.background=SKY;scene.fog=new THREE.Fog(SKY,24,70);
+const cam=new THREE.PerspectiveCamera(48,1,.1,200);
+scene.add(new THREE.HemisphereLight('#9aa8ff','#3a2c22',.6));
+const sun=new THREE.DirectionalLight('#ffd6a0',.8);
+sun.position.set(-6,14,16);sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-14,right:14,top:12,bottom:-12,near:1,far:50});
+scene.add(sun,sun.target);
+
+const mat=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.85,metalness:0,flatShading:true},o));
+const glow=(c,i=.9)=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:i});
+const box=(w,h,d,m,x=0,y=0,z=0,par=scene,sh=true)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),typeof m==='string'?mat(m):m);b.position.set(x,y,z);b.castShadow=sh;b.receiveShadow=true;par.add(b);return b};
+const cyl=(rt,rb,h,m,x,y,z,par=scene,seg=8)=>{const c=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),typeof m==='string'?mat(m):m);c.position.set(x,y,z);c.castShadow=true;c.receiveShadow=true;par.add(c);return c};
+const ball=(r,m,x,y,z,par=scene,seg=8)=>{const s=new THREE.Mesh(new THREE.SphereGeometry(r,seg,Math.max(4,seg-2)),typeof m==='string'?mat(m):m);s.position.set(x,y,z);s.castShadow=true;par.add(s);return s};
+function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=4;return t}
+
+/* 地面、马路（夜市摆在路上） */
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),mat('#2f4a35'));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const road=canvasTex(512,256,(g,w,h)=>{g.fillStyle='#4a4d55';g.fillRect(0,0,w,h);for(let i=0;i<900;i++){g.fillStyle=Math.random()<.5?'#52555e':'#44474f';g.fillRect(Math.random()*w,Math.random()*h,3,3)}g.fillStyle='#e9e3c9';g.fillRect(0,h-10,w,6)});
+road.wrapS=THREE.RepeatWrapping;road.repeat.set(7,1);
+box(42,.06,8.2,new THREE.MeshStandardMaterial({map:road,roughness:.95}),0,.03,3.1,scene,false);
+const tiles=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#8f8a7e';g.fillRect(0,0,w,h);g.strokeStyle='#77726a';g.lineWidth=4;for(let i=0;i<=4;i++){g.beginPath();g.moveTo(i*64,0);g.lineTo(i*64,h);g.stroke();g.beginPath();g.moveTo(0,i*64);g.lineTo(w,i*64);g.stroke()}});
+tiles.wrapS=tiles.wrapT=THREE.RepeatWrapping;tiles.repeat.set(20,1);
+box(42,.1,1.8,new THREE.MeshStandardMaterial({map:tiles,roughness:.95}),0,.05,8.1,scene,false);
+
+/* 夜里的茶园山丘、山上灯火、星星、月亮 */
+const teaTex=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#1f3d2c';g.fillRect(0,0,w,h);g.fillStyle='#183224';for(let y=0;y<h;y+=22)g.fillRect(0,y,w,11)});
+teaTex.wrapS=teaTex.wrapT=THREE.RepeatWrapping;teaTex.repeat.set(6,6);
+const hills=[[-24,-26,16,8,10],[-4,-32,20,10,12],[17,-27,15,7,10],[34,-34,18,9,11],[-38,-36,16,8,10],[6,-46,26,14,14]];
+hills.forEach(([x,z,sx,sy,sz])=>{const h=new THREE.Mesh(new THREE.SphereGeometry(1,14,8),new THREE.MeshStandardMaterial({map:teaTex,roughness:1,flatShading:true}));h.scale.set(sx,sy,sz);h.position.set(x,-1,z);scene.add(h)});
+{const pts=[],town=[];
+ for(let i=0;i<260;i++)pts.push(-90+Math.random()*180,14+Math.random()*34,-75+Math.random()*30);
+ hills.forEach(([x,z,sx,sy,sz])=>{for(let i=0;i<14;i++){const a=Math.random()*Math.PI,b=Math.random()*.9+.2;town.push(x+Math.cos(a)*sx*.85*Math.cos(b),-1+Math.sin(b)*sy*.9,z+sz*.75)}});
+ const mk=(arr,c,sz)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:c,size:sz,fog:false})))};
+ mk(pts,'#ffffff',.7);mk(town,'#ffcf7a',.7);
+ const moon=new THREE.Mesh(new THREE.SphereGeometry(2.4,16,12),new THREE.MeshBasicMaterial({color:'#fff6d8',fog:false}));moon.position.set(-30,30,-70);scene.add(moon)}
+const mists=[];
+for(let i=0;i<6;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(1,10,6),new THREE.MeshBasicMaterial({color:'#8a93c9',transparent:true,opacity:.18}));
+ m.scale.set(5+Math.random()*4,1+Math.random(),2.5);m.position.set(-40+i*15,4+Math.random()*3,-18-Math.random()*10);scene.add(m);mists.push(m)}
+
+/* 对面人行道：树、红灯笼路灯、长椅 */
+function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);cyl(.12*s,.16*s,1*s,'#5a3f2a',0,.5*s,0,g,6);
+ ball(.75*s,'#2d6b3e',0,1.45*s,0,g,6);ball(.55*s,'#3a7d4a',.25*s,1.95*s,.1,g,6);return g}
+[-19,-11.4,-3.6,4.2,12,19.6].forEach((x,i)=>tree(x,8.9,i%2?1.1:.95));
+const LAMPS=[-15.2,-7.6,0,7.6,15.2];
+LAMPS.forEach(x=>{cyl(.06,.08,3.4,'#2a2f3a',x,1.7,8.4);box(.6,.07,.07,'#2a2f3a',x,3.35,8.3);
+ ball(.17,glow('#ffd37a',1),x,3.22,8.05);cyl(.2,.2,.34,glow('#ff3b3b',.8),x,2.7,8.05,scene,10)});
+[[-5.6,8.6],[10,8.6]].forEach(([x,z])=>{box(1.4,.08,.45,'#7a4f2e',x,.48,z);box(1.4,.4,.06,'#7a4f2e',x,.72,z+.2);box(.06,.45,.4,'#2a2f3a',x-.6,.24,z);box(.06,.45,.4,'#2a2f3a',x+.6,.24,z)});
+
+/* ===== 夜市摊位 ===== */
+let N,SHOPX,XMAX;const GAP=4.2,W=3.6;
+function layout(){N=SHOPS.length;SHOPX=SHOPS.map((s,i)=>(i-(N-1)/2)*GAP);XMAX=SHOPX[N-1]+2.2}layout();
+const stallGroups=[];
+const shopMeshes=[];const doors=[];
+function signTex(s){return canvasTex(1024,200,(g,w,h)=>{g.fillStyle=s.sign;g.fillRect(0,0,w,h);g.strokeStyle=s.signInk;g.globalAlpha=.3;g.lineWidth=8;g.strokeRect(10,10,w-20,h-20);g.globalAlpha=1;
+ g.fillStyle=s.signInk;g.textAlign='center';g.textBaseline='middle';g.font='104px "ZCOOL KuaiLe","Noto Sans SC",sans-serif';g.fillText(s.name,w/2,h*.4);
+ g.font='500 36px "Noto Sans SC",sans-serif';g.fillText(s.no+' 号摊位 · '+(s.sample?'示例店':s.test?'测试商家':s.empty?'欢迎进驻':s.tag),w/2,h*.81)})}
+function stripeTex(a,b){return canvasTex(256,64,(g,w,h)=>{for(let i=0;i<8;i++){g.fillStyle=i%2?b:a;g.fillRect(i*32,0,32,h)}})}
+function buildShop(s,i){
+ const g=new THREE.Group();g.position.set(SHOPX[i],0,0);scene.add(g);stallGroups.push(g);
+ const empty=!!s.empty;
+ // 后板和里面的暖光
+ box(W,2.5,.12,s.wall,0,1.25,-1.25,g);
+ const back=new THREE.Mesh(new THREE.PlaneGeometry(W-.3,2),new THREE.MeshStandardMaterial({color:s.wall,emissive:empty?'#000':'#ffcf8a',emissiveIntensity:empty?0:.35}));back.position.set(0,1.35,-1.18);g.add(back);
+ // 柜台
+ box(W-.2,.88,.8,s.roof,0,.44,.3,g);
+ box(W,.08,.96,'#eadcc2',0,.92,.3,g);
+ const sk=new THREE.Mesh(new THREE.PlaneGeometry(W-.2,.7),new THREE.MeshStandardMaterial({map:stripeTex(s.aw[0],s.aw[1])}));sk.position.set(0,.45,.71);g.add(sk);
+ // 柱子
+ [[-1,-1.18],[1,-1.18],[-1,.8],[1,.8]].forEach(([sx,z])=>cyl(.045,.045,2.85,'#3b3f4a',sx*(W/2-.04),1.42,z,g,6));
+ // 帐篷顶
+ const tent=new THREE.Mesh(new THREE.ConeGeometry(W/Math.SQRT2+.08,.95,4,1),mat(s.aw[0]));
+ tent.rotation.y=Math.PI/4;tent.scale.z=2.2/W;tent.position.set(0,2.85+.47,-.19);tent.castShadow=true;g.add(tent);
+ const val=new THREE.Mesh(new THREE.BoxGeometry(W+.12,.26,.05),new THREE.MeshStandardMaterial({map:stripeTex(s.aw[0],s.aw[1])}));val.position.set(0,2.75,.92);g.add(val);
+ // 招牌
+ const sg=new THREE.Mesh(new THREE.PlaneGeometry(W-.4,.7),new THREE.MeshStandardMaterial({map:signTex(s),emissive:'#ffffff',emissiveMap:null,emissiveIntensity:0,roughness:.6}));
+ sg.material.emissiveMap=sg.material.map;sg.material.emissiveIntensity=.35;sg.position.set(0,2.27,.86);g.add(sg);
+ // 灯泡
+ for(let k=0;k<6;k++)ball(.055,glow(empty?'#c9c9c9':['#ffd37a','#ff8a8a','#ffd37a','#9fe0ff','#ffd37a','#b8f5a8'][k],empty?.2:1),-W/2+.35+k*(W-.7)/5,1.86,.82,g,6);
+ const door=empty?null:back;
+ deco[s.kind](g,s);
+ g.traverse(o=>{if(o.isMesh)o.userData.shop=i});shopMeshes.push(g);
+ doors.push({x:SHOPX[i],z:1.3,door});
+ if(s.keeper){const k=makeChar({shirt:s.keeper.shirt,hair:s.keeper.hair,pants:'#3b4252',skin:'#e9b991'});k.g.position.set(SHOPX[i]+.95,0,-.45);k.g.rotation.y=0;keepers.push({k,i})}
+}
+const Y=.96;
+const deco={
+ grocery(g){[[-1.2,'#e8473c'],[-.55,'#f2a516'],[.1,'#7cbf4a']].forEach(([x,c])=>{box(.55,.22,.45,'#b07a43',x,Y+.11,.3,g);for(let j=0;j<5;j++)ball(.08,c,x-.17+(j%3)*.17,Y+.27,.22+(j>2?.16:0),g,6)});
+  [-1.3,-.9,-.5,-.1].forEach((x,j)=>box(.26,.34,.18,['#c0392b','#2e7d5b','#e67e22','#c0392b'][j],x,1.62,-1.05,g));box(1.5,.05,.3,'#7a5536',-.7,1.43,-1.05,g)},
+ print(g){box(.8,.42,.55,'#e6e9ee',-1,Y+.21,.3,g);box(.62,.05,.36,'#2b2f36',-1,Y+.44,.3,g);box(.44,.02,.3,'#ffffff',-1,Y+.48,.28,g);
+  box(.7,1,.04,'#ffd23f',-.1,1.55,-1.1,g);box(.55,.38,.05,'#1d5fa8',-.1,1.74,-1.07,g);box(.55,.22,.05,'#e2384d',-.1,1.32,-1.07,g);
+  [['#e2384d',-.25],['#1fa855',.05],['#ffd23f',.35]].forEach(([c,x])=>{const st=new THREE.Mesh(new THREE.CircleGeometry(.12,12),mat(c));st.rotation.x=-Math.PI/2;st.position.set(x,Y+.01,.45);g.add(st)})},
+ mimodo(g){const cols=['#e2384d','#ffc94a','#3aa0e0','#5cc28a','#b07ce8'];
+  [-1.35,-1,-.65,-.3,.05].forEach((x,j)=>{const c=cols[j];ball(.09,c,x,Y+.3,.3,g,8);cyl(.07,.1,.18,c,x,Y+.1,.3,g,8)});
+  const b2=box(.3,.3,.3,'#e2384d',.55,Y+.42,.45,g);b2.rotation.set(.4,.8,.2);spin.push(b2);box(.3,.3,.3,'#3aa0e0',-1.25,Y+.15,.55,g).rotation.y=.6;
+  // Collection 收藏架：一整套 6 款，看得到收齐的样子
+  box(1.5,.05,.25,'#7a5536',-.75,1.28,-1.05,g);box(1.5,.05,.25,'#7a5536',-.75,1.78,-1.05,g);
+  SERIES.forEach((a,j)=>{const x=-1.25+(j%3)*.5,y=(j<3?1.78:1.28)+.04;const m=new THREE.MeshStandardMaterial({color:a.c,flatShading:true});
+   const b=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6),m);b.position.set(x,y+.12,-1.02);b.scale.y=.9;b.castShadow=true;g.add(b);
+   [-1,1].forEach(sx=>{const e=new THREE.Mesh(new THREE.SphereGeometry(.045,6,4),m);e.position.set(x+sx*.08,y+.24,-1.02);g.add(e)})});
+  const lab=new THREE.Mesh(new THREE.PlaneGeometry(1.2,.22),new THREE.MeshStandardMaterial({map:canvasTex(384,72,(c,w,h)=>{c.fillStyle='#fff6ea';c.fillRect(0,0,w,h);c.fillStyle='#e2384d';c.textAlign='center';c.textBaseline='middle';c.font='40px "ZCOOL KuaiLe",sans-serif';c.fillText('Collection 6/6',w/2,h/2+3)})}));lab.position.set(-.75,2.08,-1.15);g.add(lab)},
+ flower(g){const fc=['#ff6b9a','#ffd23f','#ffffff','#c86bff','#ff8a4a'];
+  [-1.3,-.8,-.3].forEach((x,j)=>{cyl(.17,.13,.3,'#8a5a3c',x,Y+.15,.3,g,8);for(let k=0;k<5;k++){const a=k/5*6.28;ball(.09,fc[(j+k)%5],x+Math.cos(a)*.1,Y+.4+(k%2)*.07,.3+Math.sin(a)*.1,g,6)}ball(.09,'#4f9a5c',x,Y+.35,.3,g,6)});
+  [-1.4,-.7].forEach((x,j)=>{cyl(.2,.2,.5,'#5d7d8c',x,.25,1.05,g,8);for(let k=0;k<4;k++)ball(.11,fc[k+j],x-.1+(k%2)*.2,.6,1.0+(k>1?.12:0),g,6)})},
+ gift(g,s){const cs=[s.aw[0],'#ffd23f','#3aa0e0','#ff8aa8'];
+  [[-1.25,.34],[-.75,.26],[-.3,.3]].forEach(([x,h],j)=>{const b=box(.38,h,.38,cs[j%4],x,Y+h/2,.3,g);b.rotation.y=j*.3;box(.4,.05,.07,'#ffffff',x,Y+h+.01,.3,g,false)});
+  box(1.5,.05,.3,'#7a5536',-.7,1.45,-1.05,g);[-1.25,-.85,-.45,-.05].forEach((x,j)=>box(.26,.26,.22,cs[(j+1)%4],x,1.61,-1.05,g))},
+ food(g,s){cyl(.3,.26,.32,'#b8bcc4',-1.1,Y+.16,.3,g,12);const st=new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.35});
+  [0,1,2].forEach(k=>{const p=new THREE.Mesh(new THREE.SphereGeometry(.09+k*.03,8,6),st);p.position.set(-1.1+k*.05,Y+.45+k*.18,.3);g.add(p);steam.push(p)});
+  [-.5,-.25,0].forEach(x=>cyl(.07,.06,.16,['#e2384d','#ffd23f','#5cc28a'][Math.round((x+.5)*4)%3],x,Y+.08,.4,g,8));
+  const mb=new THREE.Mesh(new THREE.PlaneGeometry(1.2,.6),new THREE.MeshStandardMaterial({map:canvasTex(384,192,(c,w,h)=>{c.fillStyle='#2b2f36';c.fillRect(0,0,w,h);c.fillStyle='#ffd23f';c.textAlign='center';c.textBaseline='middle';c.font='54px "ZCOOL KuaiLe",sans-serif';c.fillText('今日推荐',w/2,h/2+4)}),emissive:'#ffffff',emissiveIntensity:.2}));mb.material.emissiveMap=mb.material.map;mb.position.set(-.6,1.6,-1.17);g.add(mb)},
+ test(g,s){box(1.6,.04,.7,'#ffffff',-.6,Y+.02,.3,g);[-1.1,-.6,-.1].forEach((x,j)=>box(.32,.32,.32,s.aw[0],x,Y+.2,.3,g).rotation.y=j*.4);
+  const q=new THREE.Mesh(new THREE.PlaneGeometry(1.1,.5),new THREE.MeshStandardMaterial({map:canvasTex(384,176,(c,w,h)=>{c.fillStyle='#fff';c.fillRect(0,0,w,h);c.fillStyle=s.signInk;c.textAlign='center';c.textBaseline='middle';c.font='52px "ZCOOL KuaiLe",sans-serif';c.fillText('即将上架',w/2,h/2+4)})}));q.position.set(-.6,1.6,-1.17);g.add(q)},
+ empty(g){box(W-.3,.03,.9,'#c9ccd0',0,Y+.02,.3,g);
+  const ban=new THREE.Mesh(new THREE.PlaneGeometry(1.8,.6),new THREE.MeshStandardMaterial({map:canvasTex(512,170,(c,w,h)=>{c.fillStyle='#e2384d';c.fillRect(0,0,w,h);c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.font='76px "ZCOOL KuaiLe",sans-serif';c.fillText('招租中',w/2,h/2+4)}),emissive:'#ffffff',emissiveIntensity:.25}));
+  ban.material.emissiveMap=ban.material.map;ban.position.set(0,1.55,-1.17);g.add(ban);
+  // 门口立牌
+  const a=new THREE.Group();a.position.set(-1.2,0,1.25);g.add(a);
+  const bm=new THREE.MeshStandardMaterial({map:canvasTex(256,320,(c,w,h)=>{c.fillStyle='#2b2f36';c.fillRect(0,0,w,h);c.fillStyle='#ffd23f';c.textAlign='center';c.font='56px "ZCOOL KuaiLe",sans-serif';c.fillText('租摊位',w/2,120);c.fillStyle='#fff';c.font='40px "Noto Sans SC",sans-serif';c.fillText('联系我们',w/2,210)})});
+  const p1=new THREE.Mesh(new THREE.BoxGeometry(.6,.8,.04),[mat('#2b2f36'),mat('#2b2f36'),mat('#2b2f36'),mat('#2b2f36'),bm,mat('#2b2f36')]);p1.position.y=.42;p1.rotation.x=-.18;p1.castShadow=true;a.add(p1)}
+};
+
+/* 串灯：摊位前一串、马路上空两串 */
+let strandG=null;
+function buildStrands(){strandG=new THREE.Group();scene.add(strandG);const bulbC=['#ffd36a','#ff7a8a','#8fd3ff','#9ef0a8'];let n=0;const bm=bulbC.map(c=>glow(c,1));
+ const strand=(z,y0,span,sagA)=>{for(let x=-XMAX;x<=XMAX;x+=.6){const t=((x+XMAX)%span)/span;const sag=Math.sin(t*Math.PI)*sagA;const b=new THREE.Mesh(new THREE.SphereGeometry(.06,6,4),bm[n++%4]);b.position.set(x,y0-sag,z);strandG.add(b)}};
+ strand(1.15,3.55,GAP,.25);strand(4.2,4.6,7.6,.45);strand(6.8,4.4,7.6,.4)}
+
+/* ===== 人物 ===== */
+const keepers=[],spin=[],steam=[];
+function makeChar(c){const g=new THREE.Group();scene.add(g);
+ const skin=mat(c.skin),shirt=mat(c.shirt),pants=mat(c.pants);
+ const mk=(geo,m,y)=>{const o=new THREE.Mesh(geo,m);o.position.y=y;o.castShadow=true;return o};
+ const body=mk(new THREE.CylinderGeometry(.26,.32,.62,8),shirt,.92);g.add(body);
+ const head=mk(new THREE.SphereGeometry(.27,10,8),skin,1.48);g.add(head);
+ const hair=mk(new THREE.SphereGeometry(.285,10,8,0,6.29,0,1.5),mat(c.hair),1.52);g.add(hair);
+ if(c.cap){const cp=mk(new THREE.CylinderGeometry(.29,.3,.14,10),mat(c.cap),1.68);g.add(cp);const br=mk(new THREE.BoxGeometry(.3,.04,.22),mat(c.cap),1.62);br.position.z=.28;g.add(br)}
+ [-.1,.1].forEach(x=>{const e=new THREE.Mesh(new THREE.SphereGeometry(.035,6,4),mat('#1b1b1b'));e.position.set(x,1.5,.245);g.add(e)});
+ const blush=new THREE.MeshStandardMaterial({color:'#ff9aa8',transparent:true,opacity:.6});
+ [-.17,.17].forEach(x=>{const b=new THREE.Mesh(new THREE.SphereGeometry(.04,6,4),blush);b.position.set(x,1.42,.23);g.add(b)});
+ const limb=(x,y,len,m,w=.13)=>{const p=new THREE.Group();p.position.set(x,y,0);const l=new THREE.Mesh(new THREE.BoxGeometry(w,len,w),m);l.position.y=-len/2;l.castShadow=true;p.add(l);g.add(p);return p};
+ const L=limb(-.12,.62,.6,pants,.15),Rg=limb(.12,.62,.6,pants,.15),LA=limb(-.33,1.18,.5,shirt),RA=limb(.33,1.18,.5,shirt);
+ return {g,L,R:Rg,LA,RA,t:0}}
+function animate(ch,speed,dt){ch.t+=dt*(speed>0.05?9:0);const a=speed>0.05?Math.sin(ch.t)*.6:0;
+ ch.L.rotation.x+= (a-ch.L.rotation.x)*.3;ch.R.rotation.x+=(-a-ch.R.rotation.x)*.3;ch.LA.rotation.x+=(-a*.8-ch.LA.rotation.x)*.3;ch.RA.rotation.x+=(a*.8-ch.RA.rotation.x)*.3;
+ ch.g.children[0].position.y=.92+Math.abs(Math.sin(ch.t))*(speed>0.05?.05:0)}
+
+const P=makeChar({shirt:'#ffc94a',pants:'#2f4858',skin:'#f0c39b',hair:'#2a1d14',cap:'#e2384d'});
+P.pos=P.g.position;P.vel=new THREE.Vector3();P.target=null;P.pending=-1;
+const ring=new THREE.Mesh(new THREE.RingGeometry(.25,.36,20),new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.8}));ring.rotation.x=-Math.PI/2;ring.position.y=.12;ring.visible=false;scene.add(ring);
+
+const npcLooks=[{shirt:'#5cc28a',pants:'#33415c',skin:'#d9a57c',hair:'#111'},{shirt:'#b07ce8',pants:'#4a3b2f',skin:'#f1c9a5',hair:'#6b4226',cap:'#3aa0e0'},{shirt:'#ff8a4a',pants:'#2d3a35',skin:'#c68e65',hair:'#1c1c1c'},{shirt:'#3aa0e0',pants:'#55505a',skin:'#efc29a',hair:'#3a2a1a'}];
+const SAYS=['夜市好热闹','这家的公仔好可爱','山上好冷，来杯热茶','等下去吃草莓','听说可以定制钥匙圈','贴纸可以印我的 logo 吗','下次带朋友来逛','那个空摊位会开什么店？','买束花送妈妈好了'];
+const npcs=npcLooks.map((l,i)=>{const c=makeChar(l);c.g.position.set(-12+i*7,0,3+Math.random()*4);c.tgt=null;c.wait=Math.random()*3;c.say=4+Math.random()*8;return c});
+
+/* ===== 气泡 ===== */
+function bubble(cls){const d=document.createElement('div');d.className='bub '+(cls||'');d.style.opacity=0;document.body.appendChild(d);return d}
+npcs.forEach(n=>n.bub=bubble());keepers.length&&0;
+const v3=new THREE.Vector3();
+function place(el,obj,h){v3.copy(obj.position);v3.y+=h;v3.project(cam);const x=(v3.x+1)/2*innerWidth,y=(1-v3.y)/2*innerHeight;el.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`;return v3.z<1&&x>-40&&x<innerWidth+40}
+
+/* ===== 输入 ===== */
+const joy=$('joy'),knob=$('knob');let J={on:false,x:0,y:0,id:null};
+joy.addEventListener('pointerdown',e=>{J.on=true;J.id=e.pointerId;joy.setPointerCapture(e.pointerId);joy.classList.add('on');moveJ(e);P.target=null;P.pending=-1;e.preventDefault()});
+joy.addEventListener('pointermove',e=>{if(J.on&&e.pointerId===J.id)moveJ(e)});
+const endJ=e=>{if(e.pointerId!==J.id)return;J.on=false;J.x=J.y=0;knob.style.transform='';joy.classList.remove('on')};
+joy.addEventListener('pointerup',endJ);joy.addEventListener('pointercancel',endJ);
+function moveJ(e){const r=joy.getBoundingClientRect();let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);const d=Math.hypot(dx,dy),m=46;if(d>m){dx*=m/d;dy*=m/d}J.x=dx/m;J.y=dy/m;knob.style.transform=`translate(${dx}px,${dy}px)`}
+const keys={};addEventListener('keydown',e=>{if(modalOpen)return;keys[e.key.toLowerCase()]=1;if(e.key==='Enter'&&near>=0)enterShop(near)});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+let down=null;const ray=new THREE.Raycaster(),mv=new THREE.Vector2(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+cv.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()}});
+cv.addEventListener('pointerup',e=>{if(!down||modalOpen)return;const far=Math.hypot(e.clientX-down.x,e.clientY-down.y)>12||performance.now()-down.t>600;down=null;if(far)return;
+ mv.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(mv,cam);
+ const hit=ray.intersectObjects(shopMeshes,true)[0];
+ if(hit&&hit.object.userData.shop!=null){const i=hit.object.userData.shop;P.target=new THREE.Vector3(doors[i].x,0,doors[i].z+.2);P.pending=i;return}
+ const p=new THREE.Vector3();if(ray.ray.intersectPlane(plane,p)){P.target=clampPos(p);P.pending=-1}});
+function clampPos(p){p.x=Math.max(-XMAX+.4,Math.min(XMAX-.4,p.x));p.z=Math.max(1.15,Math.min(8.3,p.z));return p}
+
+/* ===== 摊位后面的梯田菜园（KEDAI 19） ===== */
+let farmer=null,farmG=null,farmGi=-1;
+function buildFarm(){
+ const gi=SHOPS.findIndex(s=>s.kind==='grocery');farmGi=gi;if(gi<0)return;const x0=SHOPX[gi]-2.4,x1=SHOPX[Math.min(gi+2,N-1)]+2.2,w=x1-x0,cx=(x0+x1)/2;
+ const g=new THREE.Group();scene.add(g);farmG=g;
+ const soil=mat('#5b3d27'),edge=mat('#7a8f4a');
+ const T=[[-5.2,.7],[-7.6,1.7],[-10,2.7]];
+ const rows=[];
+ T.forEach(([z,y],ti)=>{box(w,y,2.3,'#4a3322',cx,y/2,z,g);box(w,.12,2.3,edge,cx,y+.02,z,g,false);
+  for(let r=0;r<3;r++){box(w-.6,.14,.32,soil,cx,y+.12,z-.7+r*.7,g,false);
+   for(let x=x0+.6;x<x1-.5;x+=.55){const c=ball(.17,ti===1?'#7ccf5a':(r%2?'#5fb04a':'#8bd46a'),x,y+.3,z-.7+r*.7,g,7);c.scale.y=.8;if(ti===1&&r===1)rows.push(c)}}});
+ // 菜园牌子
+ const sg=new THREE.Mesh(new THREE.PlaneGeometry(2.2,.6),new THREE.MeshStandardMaterial({map:canvasTex(512,140,(c,w2,h)=>{c.fillStyle='#f4efe0';c.fillRect(0,0,w2,h);c.fillStyle='#2f7a4f';c.textAlign='center';c.textBaseline='middle';c.font='62px "ZCOOL KuaiLe",sans-serif';c.fillText(SHOPS[gi].name.slice(0,8)+' 菜园',w2/2,h/2+4)}),emissive:'#ffffff',emissiveIntensity:.3}));
+ sg.material.emissiveMap=sg.material.map;sg.position.set(x0+1.6,3.9,-8.85);g.add(sg);cyl(.05,.05,1.2,'#5a3f2a',x0+1.6,3.2,-8.9,g,6);
+ // 收菜的灯
+ [x0+.8,cx,x1-.8].forEach(x=>{cyl(.04,.04,1.6,'#2a2f3a',x,2.5,-6.6,g,6);ball(.12,glow('#ffe39a',1),x,3.3,-6.6,g,6)});
+ // 菜筐
+ const crate=box(.6,.35,.45,'#b07a43',x1-.9,1.88,-7.6,g);const crateVeg=[];for(let i=0;i<6;i++){const v=ball(.12,'#7ccf5a',x1-1.1+(i%3)*.2,2.1,-7.7+(i>2?.18:0),g,6);v.visible=false;crateVeg.push(v)}
+ g.traverse(o=>{if(o.isMesh)o.userData.shop=gi});shopMeshes.push(g);
+ // 工人
+ const f=makeChar({shirt:'#4f8fc0',pants:'#4a3b2f',skin:'#c68e65',hair:'#1c1c1c'});
+ const hat=new THREE.Mesh(new THREE.ConeGeometry(.45,.25,12),mat('#e8d08a'));hat.position.y=1.82;f.g.add(hat);
+ const basket=new THREE.Group();basket.position.set(0,.95,.35);f.g.add(basket);box(.4,.22,.3,'#b07a43',0,0,0,basket);
+ const inB=[0,1,2,3].map(i=>{const v=ball(.1,'#7ccf5a',-.12+(i%2)*.24,.14,(i>1?.07:-.07),basket,6);v.visible=false;return v});
+ f.g.position.set(x0+.8,1.7,-7.6);
+ farmer={f,rows,inB,crate:new THREE.Vector3(x1-1.5,1.7,-7.2),crateVeg,state:'walk',tgt:null,t:0,n:0,bub:bubble(),say:5,sayOn:0}}
+const FARM_SAYS=['今天的菜很漂亮','高原的菜特别甜','收完这排就送去摊位','早上冷，菜才好吃'];
+function farmTick(dt,now){const F=farmer;if(!F)return;const g=F.f.g;
+ F.rows.forEach(c=>{if(!c.visible){c.regrow=(c.regrow||0)+dt;if(c.regrow>18){c.visible=true;c.regrow=0;c.scale.set(.2,.16,.2)}}else if(c.scale.x<1){c.scale.x=c.scale.z=Math.min(1,c.scale.x+dt*.5);c.scale.y=c.scale.x*.8}});
+ if(F.state==='walk'){if(!F.tgt){if(F.n>=4){F.tgt=F.crate.clone();F.goCrate=true}else{const ok=F.rows.filter(c=>c.visible&&c.scale.x>=1);if(!ok.length){F.state='rest';F.t=2;return}const c=ok[Math.floor(Math.random()*ok.length)];F.tgt=new THREE.Vector3(c.position.x,1.7,c.position.z+.45);F.veg=c}}
+  const dx=F.tgt.x-g.position.x,dz=F.tgt.z-g.position.z,d=Math.hypot(dx,dz);
+  if(d<.1){F.tgt=null;if(F.goCrate){F.goCrate=false;F.state='unload';F.t=1.2}else{F.state='pick';F.t=1.3;g.rotation.y=Math.PI}}else{g.position.x+=dx/d*1.1*dt;g.position.z+=dz/d*1.1*dt;g.rotation.y=Math.atan2(dx,dz);animate(F.f,1,dt)}
+  g.rotation.x+=(0-g.rotation.x)*.2}
+ else if(F.state==='pick'){F.t-=dt;g.rotation.x+=(.55-g.rotation.x)*.15;F.f.LA.rotation.x=F.f.RA.rotation.x=-1.2+Math.sin(now/120)*.2;animate(F.f,0,dt);
+  if(F.t<=0){if(F.veg&&F.veg.visible){F.veg.visible=false;F.inB[F.n].visible=true;F.n++}F.state='walk'}}
+ else if(F.state==='unload'){F.t-=dt;animate(F.f,0,dt);if(F.t<=0){F.inB.forEach(v=>v.visible=false);const sh=F.crateVeg.filter(v=>!v.visible);sh.slice(0,F.n).forEach(v=>v.visible=true);if(F.crateVeg.every(v=>v.visible))setTimeout(()=>F.crateVeg.forEach(v=>v.visible=false),6000);F.n=0;F.state='walk'}}
+ else{F.t-=dt;animate(F.f,0,dt);if(F.t<=0)F.state='walk'}
+ F.say-=dt;if(F.say<0){F.bub.textContent=FARM_SAYS[Math.floor(Math.random()*FARM_SAYS.length)];F.sayOn=3;F.say=12+Math.random()*10}
+ if(F.sayOn>0)F.sayOn-=dt;const vis=place(F.bub,g,2.1);F.bub.style.opacity=F.sayOn>0&&vis&&!modalOpen?1:0}
+
+/* ===== 主循环 ===== */
+let near=-1,last=performance.now(),tipT=0;const enterBtn=$('enter');
+function resize(){const w=innerWidth,h=innerHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);
+function tick(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+ // 玩家移动
+ let ix=J.x+((keys.d||keys.arrowright)?1:0)-((keys.a||keys.arrowleft)?1:0),iz=J.y+((keys.s||keys.arrowdown)?1:0)-((keys.w||keys.arrowup)?1:0);
+ if(Math.hypot(ix,iz)>.1){P.target=null;P.pending=-1}
+ else if(P.target){const dx=P.target.x-P.pos.x,dz=P.target.z-P.pos.z,d=Math.hypot(dx,dz);if(d<.12){P.target=null;if(P.pending>=0){const i=P.pending;P.pending=-1;P.g.rotation.y=Math.PI;enterShop(i)}}else{ix=dx/d;iz=dz/d}}
+ const mag=Math.min(1,Math.hypot(ix,iz)),sp=modalOpen?0:3.4*mag;
+ if(sp>0){const d=Math.hypot(ix,iz);P.pos.x+=ix/d*sp*dt;P.pos.z+=iz/d*sp*dt;clampPos(P.pos);const want=Math.atan2(ix,iz);let diff=want-P.g.rotation.y;diff=Math.atan2(Math.sin(diff),Math.cos(diff));P.g.rotation.y+=diff*Math.min(1,dt*12)}
+ animate(P,sp,dt);
+ ring.visible=!!P.target;if(P.target){ring.position.x=P.target.x;ring.position.z=P.target.z;ring.scale.setScalar(1+Math.sin(now/200)*.1)}
+ // 店门
+ near=-1;let nd=1.7;doors.forEach((d,i)=>{const dd=Math.hypot(d.x-P.pos.x,d.z-P.pos.z);if(d.door)d.door.material.emissiveIntensity=dd<1.7?.6+Math.sin(now/180)*.2:.35;if(dd<nd){nd=dd;near=i}});
+ if(near>=0&&!modalOpen){const s=SHOPS[near];enterBtn.innerHTML=s.empty?'看看这个摊位<small>'+s.no+' 号摊位招租中</small>':'进店看看<small>'+esc(s.name)+'</small>';enterBtn.style.display='block'}else enterBtn.style.display='none';
+ // 店主
+ keepers.forEach(o=>{const dd=Math.hypot(o.k.g.position.x-P.pos.x,o.k.g.position.z-P.pos.z);const close=dd<3.2&&!modalOpen;
+  const want=close?Math.atan2(P.pos.x-o.k.g.position.x,P.pos.z-o.k.g.position.z):0;let df=want-o.k.g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));o.k.g.rotation.y+=df*Math.min(1,dt*6);
+  animate(o.k,0,dt);if(close)o.k.RA.rotation.x=-2.6+Math.sin(now/150)*.35;
+  if(!o.bub){o.bub=bubble()}o.bub.textContent=close?shortGreet(SHOPS[o.i]):'';const vis=place(o.bub,o.k.g,2.05);o.bub.style.opacity=close&&vis?1:0});
+ // 路人
+ npcs.forEach(n=>{if(n.wait>0){n.wait-=dt;animate(n,0,dt)}else{if(!n.tgt){const r=Math.random();const open=doors.filter((d,j)=>!SHOPS[j].empty);n.tgt=r<.5?new THREE.Vector3(open[Math.floor(Math.random()*open.length)].x-1+Math.random()*.8,0,1.35):clampPos(new THREE.Vector3(-XMAX+Math.random()*XMAX*2,0,1.3+Math.random()*7))}
+  const dx=n.tgt.x-n.g.position.x,dz=n.tgt.z-n.g.position.z,d=Math.hypot(dx,dz);
+  if(d<.15){n.tgt=null;n.wait=1.5+Math.random()*4;if(n.g.position.z<1.8)n.g.rotation.y=Math.PI}else{const s=1.3;n.g.position.x+=dx/d*s*dt;n.g.position.z+=dz/d*s*dt;n.g.rotation.y=Math.atan2(dx,dz);animate(n,s,dt)}}
+  n.say-=dt;if(n.say<0){n.bub.textContent=SAYS[Math.floor(Math.random()*SAYS.length)];n.sayOn=3;n.say=9+Math.random()*10}
+  if(n.sayOn>0)n.sayOn-=dt;const vis=place(n.bub,n.g,2.05);n.bub.style.opacity=n.sayOn>0&&vis&&!modalOpen?1:0});
+ spin.forEach(s=>s.rotation.y+=dt*.8);steam.forEach((p,k)=>{p.position.y+=dt*.25;if(p.position.y>Y+1.1)p.position.y=Y+.4;p.material.opacity=.35});farmTick(dt,now);
+ mists.forEach((m,i)=>{m.position.x+=dt*(.3+i*.05);if(m.position.x>50)m.position.x=-50});
+ // 镜头
+ const portrait=cam.aspect<.9,k=portrait?1.3:1;
+ const cx=Math.max(-XMAX+3,Math.min(XMAX-3,P.pos.x));
+ cam.position.x+=(cx-cam.position.x)*Math.min(1,dt*4);cam.position.y=7.2*k;cam.position.z+=((P.pos.z+8.6*k)-cam.position.z)*Math.min(1,dt*3);
+ cam.lookAt(cam.position.x,1.2,cam.position.z-8.6*k-.6);
+ sun.position.set(P.pos.x-8,16,12);sun.target.position.set(P.pos.x,0,2);
+ if(tipT<9){tipT+=dt;if(tipT>8)$('tip').style.opacity=0}
+ R.render(scene,cam);requestAnimationFrame(tick)}
+function shortGreet(s){return SHORT[s.id]||(s.greet&&s.greet.length<=12?s.greet:'欢迎光临！')}
+
+/* ===== 弹窗 ===== */
+let modalOpen=false,cur=-1,tab='items';
+const ov=$('ov'),sheet=$('sheet');
+function openSheet(html){sheet.innerHTML=html;ov.classList.add('open');modalOpen=true;J.on=false;J.x=J.y=0;knob.style.transform=''}
+function closeSheet(){ov.classList.remove('open');modalOpen=false;cur=-1;if(pendingRefresh){pendingRefresh=false;setTimeout(refresh,50)}if(near>=0){P.target=new THREE.Vector3(P.pos.x,0,Math.min(8.3,P.pos.z+.9))}}
+ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&modalOpen)closeSheet()});
+
+function keeperSvg(s){const c=s.keeper;return `<svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="23" fill="#fff" opacity=".9"/><circle cx="23" cy="20" r="10" fill="#f0c39b"/><path d="M13 19a10 10 0 0 1 20 0c-4-3-12-4-20 0z" fill="${c.hair}"/><circle cx="19.5" cy="21" r="1.4" fill="#1b1b1b"/><circle cx="26.5" cy="21" r="1.4" fill="#1b1b1b"/><path d="M20 25q3 2.5 6 0" stroke="#1b1b1b" stroke-width="1.3" fill="none"/><path d="M9 44c1-9 7-13 14-13s13 4 14 13z" fill="${c.shirt}"/></svg>`}
+const IC={
+ cup:(c)=>`<rect x="18" y="22" width="26" height="26" rx="6" fill="#fff"/><path d="M44 28h5a5 5 0 0 1 0 10h-5" stroke="#fff" stroke-width="4" fill="none"/><path d="M25 12q3 4 0 7M33 12q3 4 0 7" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+ jar:(c)=>`<rect x="20" y="14" width="24" height="7" rx="2" fill="#fff"/><rect x="17" y="21" width="30" height="30" rx="7" fill="#fff"/><path d="M32 30c-5-4-9 2-5 6l5 5 5-5c4-4 0-10-5-6z" fill="${c}"/>`,
+ bag:(c)=>`<path d="M16 24h32l-3 28H19z" fill="#fff"/><path d="M24 24v-4a8 8 0 0 1 16 0v4" stroke="#fff" stroke-width="4" fill="none"/>`,
+ phone:(c)=>`<rect x="21" y="10" width="22" height="42" rx="5" fill="#fff"/><rect x="25" y="15" width="14" height="26" rx="2" fill="${c}"/><circle cx="32" cy="46" r="2.5" fill="${c}"/>`,
+ paper:(c)=>`<path d="M19 10h20l8 8v36H19z" fill="#fff"/><path d="M24 26h18M24 33h18M24 40h12" stroke="${c}" stroke-width="3"/>`,
+ sheet:(c)=>`<rect x="14" y="14" width="36" height="36" rx="4" fill="#fff" opacity=".55"/><rect x="18" y="18" width="28" height="28" rx="3" fill="#fff"/><path d="M18 40l28-22" stroke="${c}" stroke-width="3" opacity=".5"/>`,
+ star:(c)=>`<circle cx="32" cy="32" r="20" fill="#fff"/><path d="M32 19l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z" fill="${c}"/>`,
+ menu:(c)=>`<path d="M14 14l18 4v34l-18-4zM50 14l-18 4v34l18-4z" fill="#fff"/><path d="M19 26l8 2M19 33l8 2M37 28l8-2M37 35l8-2" stroke="${c}" stroke-width="2.5"/>`,
+ key:(c)=>`<circle cx="22" cy="32" r="10" fill="none" stroke="#fff" stroke-width="5"/><rect x="31" y="28" width="22" height="8" rx="3" fill="#fff"/><text x="44" y="35" font-size="7" text-anchor="middle" fill="${c}" font-weight="700">名字</text>`,
+ figure:(c)=>`<circle cx="32" cy="22" r="10" fill="#fff"/><path d="M18 52c0-10 6-17 14-17s14 7 14 17z" fill="#fff"/><circle cx="28" cy="22" r="1.8" fill="${c}"/><circle cx="36" cy="22" r="1.8" fill="${c}"/>`,
+ cube:(c)=>`<path d="M32 12l18 10v20L32 52 14 42V22z" fill="#fff"/><path d="M32 32l18-10M32 32v20M32 32L14 22" stroke="${c}" stroke-width="2.5"/>`,
+ gift:(c)=>`<rect x="14" y="26" width="36" height="24" rx="3" fill="#fff"/><rect x="12" y="20" width="40" height="8" rx="2" fill="#fff"/><path d="M32 20v30" stroke="${c}" stroke-width="4"/><path d="M32 20c-6-8-14-4-8 0zM32 20c6-8 14-4 8 0z" fill="#fff"/>`,
+ flower:(c)=>`<path d="M32 34v18" stroke="#fff" stroke-width="3"/><circle cx="32" cy="22" r="6" fill="#ffd23f"/>${[0,72,144,216,288].map(a=>`<circle cx="${32+Math.cos(a/57.3)*9}" cy="${22+Math.sin(a/57.3)*9}" r="6" fill="#fff"/>`).join('')}<path d="M32 44q-8-6-12 0q6 4 12 0z" fill="#fff"/>`,
+ pot:(c)=>`<path d="M20 36h24l-3 16H23z" fill="#fff"/><circle cx="32" cy="28" r="7" fill="#fff"/><circle cx="25" cy="31" r="5" fill="#fff"/><circle cx="39" cy="31" r="5" fill="#fff"/>`
+};
+function icon(name,c){return `<svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">${IC[name](c)}</svg>`}
+const cartOf=id=>S.carts[id]||(S.carts[id]={});
+const cartCount=()=>Object.values(S.carts).reduce((a,c)=>a+Object.values(c).reduce((x,y)=>x+y,0),0);
+function updBag(){const n=cartCount(),b=$('bagN');b.hidden=!n;b.textContent=n}
+
+function animal(a,on){const c=on?a.c:'#c3c8cc';return `<svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true"><circle cx="15" cy="15" r="7" fill="${c}"/><circle cx="39" cy="15" r="7" fill="${c}"/><circle cx="27" cy="29" r="17" fill="${c}"/>${on?'<circle cx="21" cy="27" r="2.2" fill="#1b1b1b"/><circle cx="33" cy="27" r="2.2" fill="#1b1b1b"/><path d="M23 34q4 3 8 0" stroke="#1b1b1b" stroke-width="2" fill="none"/>':'<text x="27" y="35" font-size="18" text-anchor="middle" fill="#fff" font-weight="700">?</text>'}</svg>`}
+function collHtml(){const n=S.coll.length;return `<div class="coll"><h3>Collection：高原小伙伴系列</h3><p>一套 6 款，点一下标记你已经有的，看看收齐是什么样子。</p>
+ <div class="cgrid">${SERIES.map((a,j)=>{const on=S.coll.includes(j);return `<button data-a="coll" data-i="${j}" class="${on?'on':''}" aria-pressed="${on}">${animal(a,on)}<span>${esc(a.n)}</span></button>`}).join('')}</div>
+ <div class="bar"><i style="width:${n/6*100}%"></i></div><p class="cn">${n===6?'收齐了！整套 6 款都在你这里。':'已收集 '+n+'/6，还差 '+(6-n)+' 款'}</p></div>`}
+function enterShop(i){const s=SHOPS[i];cur=i;if(s.empty){openSheet(emptyHtml(s));return}tab='items';renderShop();
+ if(!S.chats[s.id])S.chats[s.id]=[{f:'shop',t:s.greet}]}
+function renderShop(){const s=SHOPS[cur],cart=cartOf(s.id),n=Object.values(cart).reduce((a,b)=>a+b,0);
+ let body='';
+ if(tab==='items'){body=(s.coll?collHtml():'')+(cur===farmGi?`<div class="warn" style="margin:0 0 12px">摊位后面就是${esc(s.name)}的梯田菜园，抬头看得到工人在收菜。</div>`:'')+`<div class="grid">${s.items.map(it=>{const q=cart[it.id]||0;return `<div class="card">${it.photo?`<div class="ic" style="background:${s.color} center/cover no-repeat url('${esc(it.photo)}')"></div>`:`<div class="ic" style="background:${s.color}">${icon(it.ic,s.color)}</div>`}<h4>${esc(it.n)}</h4><p>${esc(it.d)}</p><div class="price">${rm(it.p)}</div>
+  <div class="qty">${q?`<button data-a="dec" data-i="${it.id}" aria-label="减少">−</button><span>${q}</span><button data-a="inc" data-i="${it.id}" aria-label="增加">+</button>`:`<button class="add" data-a="inc" data-i="${it.id}">放进袋子</button>`}</div></div>`}).join('')}</div>
+  <p class="note">价格是示例，正式上线前由店家自己填。写着价格面谈的，店家会在 WhatsApp 报价。</p>`}
+ else if(tab==='ask'){const log=S.chats[s.id]||[];body=`<div class="chat" id="chat">${log.map(m=>`<div class="msg ${m.f}">${esc(m.t)}</div>`).join('')}</div>
+  <div class="chips">${s.faqs.map((f,j)=>`<button data-a="q" data-i="${j}">${esc(f.q)}</button>`).join('')}</div>
+  <form class="ask" id="askF"><input id="askIn" placeholder="问店家任何问题" autocomplete="off" enterkeyhint="send"><button>发送</button></form>`}
+ else{const lines=s.items.filter(it=>cart[it.id]);const tot=lines.reduce((a,it)=>a+(it.p||0)*cart[it.id],0),talk=lines.some(it=>it.p==null);
+  body=lines.length?`${lines.map(it=>`<div class="row"><span>${esc(it.n)} × ${cart[it.id]}</span><b>${it.p==null?'面谈':'RM'+it.p*cart[it.id]}</b></div>`).join('')}
+  <div class="tot"><span>合计${talk?'（不含面谈项目）':''}</span><span>RM${tot}</span></div>
+  <label class="l" for="noteIn">想跟店家说的话</label><textarea id="noteIn" rows="3" placeholder="例如：颜色、名字、取货日期、地址">${esc(S.notes[s.id]||'')}</textarea>
+  <button class="main wa" data-a="wa">用 WhatsApp 发订单给店家</button><div id="waOut"></div>`
+  :`<div class="empty">袋子还是空的<br>去「看商品」挑一挑</div>`}
+ openSheet(`<div class="shead" style="background:${s.color}"><button class="x" data-a="x" aria-label="关闭">×</button>
+  <h2>${esc(s.name)}${s.sample?'<span class="badge">示例店</span>':s.test?'<span class="badge">测试商家</span>':''}</h2><p>${esc(s.tag)}</p>
+  <div class="keeper">${keeperSvg(s)}<div class="say">${esc(s.greet)}</div></div></div>
+  <div class="tabs"><button data-t="items" class="${tab==='items'?'on':''}">看商品</button><button data-t="ask" class="${tab==='ask'?'on':''}">问店家</button><button data-t="bag" class="${tab==='bag'?'on':''}">袋子${n?' ('+n+')':''}</button></div>
+  <div class="sbody" id="sbody">${body}</div>`);
+ if(tab==='ask'){const sb=$('sbody');sb.scrollTop=sb.scrollHeight}
+ updBag()}
+
+sheet.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.t){tab=b.dataset.t;renderShop();return}
+ const a=b.dataset.a;if(!a)return;
+ if(a==='x'){closeSheet();return}
+ if(a==='go'){const i=+b.dataset.i;closeSheet();P.target=new THREE.Vector3(doors[i].x,0,doors[i].z+.2);P.pending=i;return}
+ if(a==='copy'){const t=$('waText');const done=()=>{b.textContent='已复制'};try{navigator.clipboard.writeText(t.value).then(done,()=>{t.select();done()})}catch(_){t.select()}return}
+ if(a==='help0'){closeSheet();return}
+ const s=SHOPS[cur];if(!s)return;
+ if(a==='inc'||a==='dec'){const c=cartOf(s.id);c[b.dataset.i]=Math.max(0,(c[b.dataset.i]||0)+(a==='inc'?1:-1));if(!c[b.dataset.i])delete c[b.dataset.i];const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
+ if(a==='q'){ask(s,s.faqs[+b.dataset.i].q);return}
+ if(a==='coll'){const j=+b.dataset.i,k=S.coll.indexOf(j);k<0?S.coll.push(j):S.coll.splice(k,1);const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
+ if(a==='wa'){sendWA(s);return}
+});
+sheet.addEventListener('submit',e=>{e.preventDefault();const inp=$('askIn');const t=inp.value.trim();if(t){ask(SHOPS[cur],t)}});
+sheet.addEventListener('input',e=>{if(e.target.id==='noteIn'&&cur>=0)S.notes[SHOPS[cur].id]=e.target.value});
+function ask(s,q){const log=S.chats[s.id];log.push({f:'me',t:q});renderShop();
+ const chat=$('chat');const ty=document.createElement('div');ty.className='msg shop typing';ty.textContent='店家正在输入…';chat.appendChild(ty);$('sbody').scrollTop=1e6;
+ const f=s.faqs.find(f=>f.q===q)||s.faqs.find(f=>f.k&&f.k.some(k=>q.toLowerCase().includes(k.toLowerCase())))||bestFaq(s.faqs,q);
+ const a=f?f.a:'好问题！这个我在 WhatsApp 详细回你。你也可以先把想要的放进袋子，在备注写下来。';
+ setTimeout(()=>{log.push({f:'shop',t:a});if(cur>=0&&SHOPS[cur].id===s.id&&tab==='ask'&&modalOpen)renderShop()},700)}
+const COMMON=new Set(['可以','什么','怎么','你们','多少','有没','没有','请问','一下','我要','我想','这个','那个','吗？','吗?']);
+function bestFaq(list,q){let best=null,top=0;const t=q.toLowerCase();list.forEach(f=>{const s2=f.q.toLowerCase().replace(/[？?！!，,。.\s]/g,'');let n=0;for(let i=0;i<s2.length-1;i++){const bg=s2.slice(i,i+2);if(!COMMON.has(bg)&&t.includes(bg))n++}if(n>top){top=n;best=f}});return best}
+function orderText(s){const c=cartOf(s.id),lines=s.items.filter(it=>c[it.id]);const tot=lines.reduce((a,it)=>a+(it.p||0)*c[it.id],0);
+ let t=`你好 ${s.name}，我在金马伦小街逛到你的店，想下单：\n`+lines.map(it=>`- ${it.n} × ${c[it.id]}（${it.p==null?'请报价':'RM'+it.p*c[it.id]}）`).join('\n')+`\n合计约 RM${tot}`;
+ const n=(S.notes[s.id]||'').trim();if(n)t+=`\n备注：${n}`;return t}
+function sendWA(s){const t=orderText(s),out=$('waOut');
+ if(s.wa){out.innerHTML=`<a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${encodeURIComponent(s.wa)}?text=${encodeURIComponent(t)}" target="_blank" rel="noopener">打开 WhatsApp</a>`;return}
+ out.innerHTML=`<div class="warn">这间店的 WhatsApp 号码还没填，所以现在还不能直接打开 WhatsApp。下面是会发给店家的订单内容：</div><textarea id="waText" rows="6" readonly style="margin-top:10px"></textarea><button class="main" data-a="copy">复制订单内容</button>`;
+ $('waText').value=t}
+function emptyHtml(s){const txt='你好，我想租金马伦小街的 '+s.no+' 号摊位';return `<div class="shead" style="background:${s.color}"><button class="x" data-a="x" aria-label="关闭">×</button><h2>这个摊位招租中</h2><p>${s.no} 号摊位 · 等你来开店</p></div>
+ <div class="sbody"><p>商家也可以像客人一样在小街上逛，看中哪个空摊位，就联系我们租下来。租下之后你可以：</p><ul><li>挂上自己的招牌，布置摊位</li><li>上架产品和价钱，随时更新</li><li>客人来问问题，你直接回答</li><li>客人满意就下单，订单直接到你手上</li></ul>
+ <a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${WA_ALEX}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">联系我们租摊位</a>
+ <p class="note" style="text-align:center">WhatsApp：+${WA_ALEX}</p><a class="main" style="display:grid;place-items:center;text-decoration:none;background:var(--soft);color:var(--ink)" href="merchant.html">已经谈好了？去商家后台布置摊位</a></div>`}
+function listHtml(){return `<div class="shead" style="background:var(--tea)"><button class="x" data-a="x" aria-label="关闭">×</button><h2>夜市摊位</h2><p>点一个摊位，小人会走过去</p></div>
+ <div class="sbody list">${SHOPS.map((s,i)=>`<button data-a="go" data-i="${i}"><span class="dot" style="background:${s.color}"></span><span><b>${s.no}. ${esc(s.name)}${s.sample?'（示例店）':''}</b><small>${esc(s.tag)}</small></span></button>`).join('')}</div>`}
+function helpHtml(){return `<div class="sbody help" style="padding:22px 20px"><h2>欢迎来到金马伦小街</h2><p>Brinchang 夜市的一条小街，每个摊位都由商家自己布置。</p><ol><li>用左下角的摇杆走路，或者直接点地面、点店铺</li><li>走到店门口，点右下角的「进店看看」</li><li>在店里看商品、问店家，把想要的放进袋子</li><li>在「袋子」整理好，用 WhatsApp 发订单给店家</li></ol><p class="note">雾里花坊是示例店。招租中的摊位可以联系我们租，商家可以在<a href="merchant.html">商家后台</a>自己布置摊位。</p><button class="main" data-a="help0">开始逛</button></div>`}
+$('listBtn').onclick=()=>{cur=-1;openSheet(listHtml())};
+$('helpBtn').onclick=()=>{cur=-1;openSheet(helpHtml())};
+$('bagBtn').onclick=()=>{const i=SHOPS.findIndex(s=>Object.keys(cartOf(s.id)).length);if(i<0){cur=-1;openSheet(`<div class="shead" style="background:var(--tea)"><button class="x" data-a="x" aria-label="关闭">×</button><h2>袋子</h2><p>还没有东西</p></div><div class="sbody"><div class="empty">进店把喜欢的放进袋子吧</div></div>`);return}cur=i;tab='bag';renderShop()};
+enterBtn.onclick=()=>{if(near>=0)enterShop(near)};
+
+/* ===== 从数据库读摊位 ===== */
+let sb=null,lastJson='',pendingRefresh=false,rt=0;
+function tint(hex,t){const n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255,m=x=>Math.round(x+(255-x)*t);return '#'+[m(r),m(g),m(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const KIND={grocery:'grocery',print:'print',toys:'mimodo',flower:'flower',gift:'gift',food:'food'},KIC={grocery:'bag',print:'paper',mimodo:'cube',flower:'flower',gift:'gift',food:'cup'};
+function rentShop(no){return {id:'rent'+no,no,name:'招租中',empty:true,tag:no+' 号摊位 · 等你来开店',color:'#5f6b75',sign:'#ffffff',signInk:'#e2384d',wall:'#d9dde0',roof:'#6f7b84',aw:['#8a959c','#d9dde0'],kind:'empty',keeper:null,greet:''}}
+function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a4f',dark=m.sign_style==='dark',kind=KIND[m.decor]||'gift';
+ return {id:m.id,no,name:m.name,tag:m.tag||'',color:c,sign:dark?c:tint(c,.86),signInk:dark?'#ffffff':c,wall:tint(c,.88),roof:c,aw:[c,'#ffffff'],kind,wa:m.whatsapp||'',
+  coll:kind==='mimodo'&&String(m.name).toLowerCase()==='mimodo',keeper:{shirt:c,hair:'#2b2018'},greet:m.greet||'欢迎光临！',
+  items:(m.products||[]).slice().sort((a,b)=>a.sort-b.sort).map(p=>({id:p.id,n:p.name,d:p.descr||'',p:p.price==null?null:+p.price,photo:/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(p.photo_url||'')?p.photo_url:'',ic:KIC[kind]})),
+  faqs:(m.faqs||[]).slice().sort((a,b)=>a.sort-b.sort).map(f=>({q:f.q,a:f.a}))}}
+async function loadDb(){if(!CFG.url||!CFG.key||!window.supabase)return null;
+ try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:false}});
+  const {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no');
+  if(error||!data||!data.length)return null;return data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no))}catch(_){return null}}
+function clearWorld(){stallGroups.forEach(g=>scene.remove(g));stallGroups.length=0;shopMeshes.length=0;doors.length=0;spin.length=0;steam.length=0;
+ keepers.forEach(o=>{scene.remove(o.k.g);if(o.bub)o.bub.remove()});keepers.length=0;
+ if(strandG)scene.remove(strandG);if(farmG)scene.remove(farmG);if(farmer){scene.remove(farmer.f.g);farmer.bub.remove()}farmer=null;farmG=null}
+function buildWorld(){layout();SHOPS.forEach(buildShop);buildFarm();buildStrands();clampPos(P.pos)}
+async function refresh(){if(modalOpen){pendingRefresh=true;return}const d=await loadDb();if(!d)return;const j=JSON.stringify(d);if(j===lastJson)return;lastJson=j;SHOPS=d;clearWorld();buildWorld()}
+function subscribe(){if(!sb)return;sb.channel('street').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rt);rt=setTimeout(refresh,900)}).subscribe()}
+
+/* ===== 启动 ===== */
+function start(d){if(d&&d.carts){S.carts=d.carts||{};S.notes=d.notes||{};S.chats=d.chats||{};S.coll=d.coll||[];if(typeof d.px==='number'){S.px=d.px;S.pz=d.pz}}
+ const go=async()=>{const d=await loadDb();if(d){SHOPS=d;lastJson=JSON.stringify(d)}buildWorld();subscribe();if(S.px==null)S.px=SHOPX[0]-1;P.pos.set(S.px,0,S.pz);P.g.rotation.y=Math.PI*.5;cam.position.set(S.px,7,S.pz+8.6);resize();updBag();
+  $('load').style.opacity=0;setTimeout(()=>$('load').remove(),500);
+  let seen=false;try{seen=sessionStorage.getItem('street-seen')==='1';sessionStorage.setItem('street-seen','1')}catch(_){}
+  if(!seen&&!(d&&d.carts))openSheet(helpHtml());
+  requestAnimationFrame(t=>{last=t;tick(t)})};
+ const fl=document.fonts&&document.fonts.load?Promise.all([document.fonts.load('104px "ZCOOL KuaiLe"','金马伦小街招租中KEDAI印刷花坊mimodo测试商家即将上架租摊位联系我们'),document.fonts.load('500 40px "Noto Sans SC"','杂货零食缴费充值复印过胶装订贴纸')]):Promise.resolve();
+ Promise.race([fl,new Promise(r=>setTimeout(r,2500))]).then(go,go)}
+window.claude?.hot?.snapshot?.(save);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

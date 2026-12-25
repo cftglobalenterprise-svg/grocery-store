@@ -1,0 +1,285 @@
+-- ============================================================
+-- 金马伦小街 第二版：商家后台
+-- 在 jalan-street 项目的 SQL Editor 整段贴上，按 Run 一次就好
+-- ============================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------- 表 ----------
+create table if not exists public.admins (
+  user_id uuid primary key references auth.users(id) on delete cascade
+);
+
+create table if not exists public.merchants (
+  id           uuid primary key default gen_random_uuid(),
+  owner        uuid references auth.users(id) on delete set null default auth.uid(),
+  name         text not null check (char_length(name) between 1 and 20),
+  tag          text not null default '' check (char_length(tag) <= 40),
+  color        text not null default '#2f7a4f' check (color ~ '^#[0-9a-fA-F]{6}$'),
+  sign_style   text not null default 'light' check (sign_style in ('light','dark')),
+  decor        text not null default 'gift' check (decor in ('grocery','print','toys','flower','gift','food')),
+  greet        text not null default '' check (char_length(greet) <= 80),
+  whatsapp     text not null default '' check (whatsapp ~ '^[0-9]{0,15}$'),
+  wanted_stall int check (wanted_stall between 1 and 40),
+  status       text not null default 'pending' check (status in ('pending','approved','rejected')),
+  is_demo      boolean not null default false,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create table if not exists public.stalls (
+  no          int primary key check (no between 1 and 40),
+  merchant_id uuid unique references public.merchants(id) on delete set null
+);
+insert into public.stalls(no) select generate_series(1,8) on conflict do nothing;
+
+create table if not exists public.products (
+  id          uuid primary key default gen_random_uuid(),
+  merchant_id uuid not null references public.merchants(id) on delete cascade,
+  name        text not null check (char_length(name) between 1 and 30),
+  descr       text not null default '' check (char_length(descr) <= 80),
+  price       numeric(10,2) check (price is null or (price >= 0 and price < 100000)),
+  photo_url   text not null default '' check (photo_url = '' or photo_url ~ '^https://[a-z0-9]+\.supabase\.co/storage/v1/object/public/product-photos/[0-9a-f-]{36}/[A-Za-z0-9._-]+$'),
+  sort        int not null default 0,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.faqs (
+  id          uuid primary key default gen_random_uuid(),
+  merchant_id uuid not null references public.merchants(id) on delete cascade,
+  q           text not null check (char_length(q) between 1 and 40),
+  a           text not null check (char_length(a) between 1 and 200),
+  sort        int not null default 0
+);
+
+create index if not exists products_merchant on public.products(merchant_id);
+create index if not exists faqs_merchant on public.faqs(merchant_id);
+create index if not exists merchants_owner on public.merchants(owner);
+
+-- ---------- 小工具 ----------
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.admins where user_id = auth.uid());
+$$;
+
+create or replace function public.can_edit(mid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_admin()
+      or exists (select 1 from public.merchants where id = mid and owner = auth.uid() and auth.uid() is not null);
+$$;
+
+-- 每个账号最多 5 间店，每间店最多 20 个产品、10 个问答
+create or replace function public.limit_rows() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_admin() then return new; end if;
+  if tg_table_name = 'merchants' then
+    if (select count(*) from public.merchants where owner = new.owner) >= 5 then
+      raise exception '每个账号最多开 5 间店';
+    end if;
+  elsif tg_table_name = 'products' then
+    if (select count(*) from public.products where merchant_id = new.merchant_id) >= 20 then
+      raise exception '每间店最多 20 个产品';
+    end if;
+  elsif tg_table_name = 'faqs' then
+    if (select count(*) from public.faqs where merchant_id = new.merchant_id) >= 10 then
+      raise exception '每间店最多 10 个问答';
+    end if;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists merchants_limit on public.merchants;
+create trigger merchants_limit before insert on public.merchants for each row execute function public.limit_rows();
+drop trigger if exists products_limit on public.products;
+create trigger products_limit before insert on public.products for each row execute function public.limit_rows();
+drop trigger if exists faqs_limit on public.faqs;
+create trigger faqs_limit before insert on public.faqs for each row execute function public.limit_rows();
+
+create or replace function public.touch() returns trigger language plpgsql as $$
+begin new.updated_at = now(); return new; end $$;
+drop trigger if exists merchants_touch on public.merchants;
+create trigger merchants_touch before update on public.merchants for each row execute function public.touch();
+
+-- ---------- 权限（RLS） ----------
+alter table public.admins    enable row level security;
+alter table public.merchants enable row level security;
+alter table public.stalls    enable row level security;
+alter table public.products  enable row level security;
+alter table public.faqs      enable row level security;
+
+revoke all on public.admins, public.merchants, public.stalls, public.products, public.faqs from anon, authenticated;
+grant select on public.merchants, public.stalls, public.products, public.faqs to anon, authenticated;
+grant insert, delete on public.merchants to authenticated;
+grant update (name, tag, color, sign_style, decor, greet, whatsapp, wanted_stall) on public.merchants to authenticated;
+grant insert, update, delete on public.products, public.faqs to authenticated;
+
+drop policy if exists m_read on public.merchants;
+create policy m_read on public.merchants for select
+  using (status = 'approved' or owner = auth.uid() or public.is_admin());
+drop policy if exists m_insert on public.merchants;
+create policy m_insert on public.merchants for insert to authenticated
+  with check ((owner = auth.uid() and status = 'pending' and is_demo = false) or public.is_admin());
+drop policy if exists m_update on public.merchants;
+create policy m_update on public.merchants for update to authenticated
+  using (owner = auth.uid() or public.is_admin()) with check (owner = auth.uid() or public.is_admin());
+drop policy if exists m_delete on public.merchants;
+create policy m_delete on public.merchants for delete to authenticated
+  using (owner = auth.uid() or public.is_admin());
+
+drop policy if exists s_read on public.stalls;
+create policy s_read on public.stalls for select using (true);
+
+drop policy if exists p_read on public.products;
+create policy p_read on public.products for select
+  using (exists (select 1 from public.merchants m where m.id = merchant_id
+                 and (m.status = 'approved' or m.owner = auth.uid() or public.is_admin())));
+drop policy if exists p_write on public.products;
+create policy p_write on public.products for all to authenticated
+  using (public.can_edit(merchant_id)) with check (public.can_edit(merchant_id));
+
+drop policy if exists f_read on public.faqs;
+create policy f_read on public.faqs for select
+  using (exists (select 1 from public.merchants m where m.id = merchant_id
+                 and (m.status = 'approved' or m.owner = auth.uid() or public.is_admin())));
+drop policy if exists f_write on public.faqs;
+create policy f_write on public.faqs for all to authenticated
+  using (public.can_edit(merchant_id)) with check (public.can_edit(merchant_id));
+
+-- ---------- 管理员功能（只有管理员能用） ----------
+create or replace function public.admin_list_merchants()
+returns table (id uuid, name text, tag text, status text, wanted_stall int, stall int, owner_email text, whatsapp text, is_demo boolean, created_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以用'; end if;
+  return query
+    select m.id, m.name, m.tag, m.status, m.wanted_stall, s.no, u.email::text, m.whatsapp, m.is_demo, m.created_at
+    from public.merchants m
+    left join public.stalls s on s.merchant_id = m.id
+    left join auth.users u on u.id = m.owner
+    order by (m.status = 'pending') desc, s.no nulls last, m.created_at;
+end $$;
+
+create or replace function public.admin_assign(mid uuid, stall_no int)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以用'; end if;
+  update public.stalls set merchant_id = null where merchant_id = mid;
+  if stall_no is not null then
+    update public.stalls set merchant_id = mid where no = stall_no;
+    if not found then raise exception '没有这个摊位'; end if;
+    update public.merchants set status = 'approved' where id = mid;
+  end if;
+end $$;
+
+create or replace function public.admin_set_status(mid uuid, new_status text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以用'; end if;
+  if new_status not in ('pending','approved','rejected') then raise exception '状态不对'; end if;
+  update public.merchants set status = new_status where id = mid;
+  if new_status <> 'approved' then
+    update public.stalls set merchant_id = null where merchant_id = mid;
+  end if;
+end $$;
+
+create or replace function public.admin_set_owner(mid uuid, owner_email text)
+returns void language plpgsql security definer set search_path = public as $$
+declare uid uuid;
+begin
+  if not public.is_admin() then raise exception '只有管理员可以用'; end if;
+  select id into uid from auth.users where lower(email) = lower(trim(owner_email)) limit 1;
+  if uid is null then raise exception '找不到这个邮箱的账号，请对方先在商家页注册'; end if;
+  update public.merchants set owner = uid, is_demo = false where id = mid;
+end $$;
+
+create or replace function public.admin_add_stalls(total int)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception '只有管理员可以用'; end if;
+  if total < 1 or total > 40 then raise exception '摊位数要在 1 到 40 之间'; end if;
+  insert into public.stalls(no) select generate_series(1,total) on conflict do nothing;
+end $$;
+
+revoke all on function public.admin_list_merchants(), public.admin_assign(uuid,int), public.admin_set_status(uuid,text),
+  public.admin_set_owner(uuid,text), public.admin_add_stalls(int) from public, anon;
+grant execute on function public.admin_list_merchants(), public.admin_assign(uuid,int), public.admin_set_status(uuid,text),
+  public.admin_set_owner(uuid,text), public.admin_add_stalls(int), public.is_admin() to authenticated;
+grant execute on function public.is_admin() to anon;
+
+-- ---------- 产品照片 ----------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('product-photos', 'product-photos', true, 2097152, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
+
+drop policy if exists "photos insert own folder" on storage.objects;
+create policy "photos insert own folder" on storage.objects for insert to authenticated
+  with check (bucket_id = 'product-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "photos read own folder" on storage.objects;
+create policy "photos read own folder" on storage.objects for select to authenticated
+  using (bucket_id = 'product-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "photos delete own folder" on storage.objects;
+create policy "photos delete own folder" on storage.objects for delete to authenticated
+  using (bucket_id = 'product-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ---------- 实时更新（商家一改，小街马上变） ----------
+do $$ begin
+  begin alter publication supabase_realtime add table public.merchants; exception when others then null; end;
+  begin alter publication supabase_realtime add table public.stalls;    exception when others then null; end;
+  begin alter publication supabase_realtime add table public.products;  exception when others then null; end;
+  begin alter publication supabase_realtime add table public.faqs;      exception when others then null; end;
+end $$;
+
+-- ---------- 第一版的示例摊位 ----------
+do $$
+declare k uuid; c uuid; mi uuid; fl uuid;
+begin
+  if exists (select 1 from public.merchants) then return; end if;
+
+  insert into public.merchants (owner,name,tag,color,sign_style,decor,greet,status,is_demo)
+  values (null,'KEDAI 19','杂货 · 零食 · 缴费充值','#2f7a4f','light','grocery','欢迎来 KEDAI 19！天冷要不要来杯热的高原茶？','approved',true) returning id into k;
+  insert into public.merchants (owner,name,tag,color,sign_style,decor,greet,status,is_demo)
+  values (null,'CFT 印刷','复印 · 过胶 · 装订 · 贴纸','#1d5fa8','dark','print','要印什么？文件发过来，几分钟就好。','approved',true) returning id into c;
+  insert into public.merchants (owner,name,tag,color,sign_style,decor,greet,status,is_demo)
+  values (null,'mimodo','3D 打印定制 · 把想法印出来','#e2384d','light','toys','嗨！想做什么小东西？照片、草图、一句话都可以。','approved',true) returning id into mi;
+  insert into public.merchants (owner,name,tag,color,sign_style,decor,greet,status,is_demo)
+  values (null,'雾里花坊','花束 · 插花 · 小盆栽（示例店）','#b5487a','light','flower','这是示例花店，让你看看花店进驻后的样子。想送花给谁？','approved',true) returning id into fl;
+
+  update public.stalls set merchant_id = k  where no = 1;
+  update public.stalls set merchant_id = c  where no = 2;
+  update public.stalls set merchant_id = mi where no = 3;
+  update public.stalls set merchant_id = fl where no = 6;
+
+  insert into public.products (merchant_id,name,descr,price,sort) values
+   (k,'高原红茶 一包','金马伦本地茶园的红茶，送人自用都好',12,1),
+   (k,'草莓果酱','本地草莓做的，抹面包刚好',15,2),
+   (k,'高原蔬菜','摊位后面菜园今早收的，按公斤',6,3),
+   (k,'零食饮料组合','上山野餐、开车路上吃',20,4),
+   (k,'缴费 / 手机充值','水电、手机预付卡，来店里帮你办',null,5),
+   (c,'彩色打印 A4','每页计，正面原装碳粉',1,1),
+   (c,'过胶','证件、菜单、海报都可以',3,2),
+   (c,'定制贴纸','logo、包装封口贴，按张计',5,3),
+   (c,'菜单 / 海报设计','给我你的菜色和照片，我帮你排版',null,4),
+   (mi,'名字钥匙圈','多色一体打印，名字或小图案',15,1),
+   (mi,'照片变公仔','给一张照片，做成桌上小摆件',null,2),
+   (mi,'金马伦纪念小物','茶园、草莓造型的小纪念品',12,3),
+   (mi,'高原小伙伴 单款','系列 6 款之一，随机出',12,4),
+   (fl,'小花束','5 到 7 枝，适合约会、探望',45,1),
+   (fl,'大花束','15 枝以上，生日、纪念日',120,2),
+   (fl,'花盒','方便摆桌上，不用插瓶',80,3),
+   (fl,'多肉小盆栽','好养，放办公桌',18,4);
+
+  insert into public.faqs (merchant_id,q,a,sort) values
+   (k,'可以帮我缴水电吗？','可以，带账单来店里就帮你办好。',1),
+   (k,'有什么金马伦手信推荐？','高原红茶加草莓果酱最受欢迎，包装好可以直接送人。',2),
+   (k,'可以送货吗？','附近可以商量，下单时在备注写地址，我在 WhatsApp 回你。',3),
+   (c,'文件怎么给你？','下单后在 WhatsApp 直接发文件或照片给我就可以。',1),
+   (c,'贴纸最少印多少？','一张起都可以，越多越便宜，告诉我数量我报价。',2),
+   (c,'多久可以拿？','复印过胶一般当天，贴纸和设计看数量，约 1 到 3 天。',3),
+   (mi,'做一个要多久？','简单的钥匙圈 2 到 3 天，公仔要先建模，大约 1 到 2 星期。',1),
+   (mi,'要给你什么资料？','一张清楚的照片或草图，加上大小和颜色，我先给你看预览。',2),
+   (mi,'可以多种颜色吗？','可以，我们有四个打印头的机器，可以一次印多种颜色。',3),
+   (fl,'送妈妈推荐什么？','康乃馨配一点满天星很温柔，预算 RM45 到 RM80 都做得到。',1),
+   (fl,'今天可以拿吗？','中午前下单，下午可以拿。',2),
+   (fl,'可以写卡片吗？','可以，在袋子备注写你想说的话，我帮你写上去。',3);
+end $$;
