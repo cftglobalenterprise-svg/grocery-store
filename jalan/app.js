@@ -16,15 +16,24 @@ function fmtWa(d){return d?'+'+d:''}
 if(!C.url||!C.key||!window.supabase){app.innerHTML='<div class="card">还没接上数据库：config.js 里的 Supabase 网址和 key 还没填。</div>';throw new Error('no config')}
 const sb=window.supabase.createClient(C.url,C.key);
 let me=null,admin=false,stalls=[],view='shops',orders=[],newCount=0;
-const OST={new:'新订单',accepted:'已接单',done:'已完成',cancelled:'已取消'};
-const OCHIP={new:'pending',accepted:'demo',done:'approved',cancelled:'rejected'};
+const OST={new:'新订单',accepted:'已接单',packing:'打包中',shipped:'已寄出',done:'已完成',cancelled:'已取消'};
+const OCHIP={new:'pending',accepted:'demo',packing:'demo',shipped:'demo',done:'approved',cancelled:'rejected'};
+const OSTEP={new:'已下单',accepted:'已接单',packing:'打包中',shipped:'已寄出',done:'已完成',cancelled:'已取消'};
+function orderLink(t){return location.href.split('?')[0].split('#')[0].replace(/[^/]*$/,'')+'order.html?t='+encodeURIComponent(t)}
+function stepsHtml(o){const st=o.steps||[];if(!st.length)return '';return `<div class="note" style="margin-top:6px">${st.map(x=>`<div>${esc(OSTEP[x.s]||x.s)} · ${esc(when(x.at))}${x.note?' · '+esc(x.note):''}${x.photo?` · <a href="${esc(x.photo)}" target="_blank" rel="noopener">照片</a>${x.shot?'（实拍）':'（非实拍）'}`:''}</div>`).join('')}${o.courier||o.tracking?`<div>快递：${esc(o.courier)} ${esc(o.tracking)}</div>`:''}</div>`}
 function when(t){const d=new Date(t);return d.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
 function orderCard(o,act){const its=(o.items||[]).map(i=>esc(i.name)+' × '+(+i.qty)+(i.price==null?'（报价）':'')+(i.pre?'（预购'+(i.lead?'，约 '+(+i.lead)+' 天':'')+'）':'')).join('<br>');const tel=String(o.customer_contact||'');const wa=tel.replace(/^\+/,'').replace(/^0/,'60');
  return `<div class="card"><p style="margin:0"><span class="chip ${OCHIP[o.status]}">${OST[o.status]}</span> <b>#${esc(o.no)}</b> · ${esc(o.merchant?.name||'')} · <small>${esc(when(o.created_at))}</small></p>
   <p style="margin:8px 0">${its}</p><p style="margin:0"><b>RM${(+o.total).toFixed(2).replace(/\.00$/,'')}</b>${o.has_quote?' + 要报价的项目':''}</p>
   <p class="note">${esc(o.customer_name||'顾客')} · <a href="tel:${esc(tel)}">${esc(tel)}</a> · <a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>${o.note?'<br>备注：'+esc(o.note):''}</p>
+  ${stepsHtml(o)}
+  ${act&&o.token&&o.status!=='cancelled'?`<a class="btn small" style="display:block;text-align:center;text-decoration:none;margin-top:6px;background:#e8efe9;color:#1e5c47" href="https://wa.me/${esc(wa)}?text=${encodeURIComponent('你好，这是你在金马伦小街的订单 #'+o.no+'，点开可以看进度：'+orderLink(o.token))}" target="_blank" rel="noopener">把订单进度链接发给顾客</a>`:''}
   ${act&&o.status==='new'?`<div class="two"><button class="btn small" data-a="ost" data-s="accepted" data-id="${esc(o.id)}">接单</button><button class="btn small red" data-a="ost" data-s="cancelled" data-id="${esc(o.id)}">取消订单</button></div>`:''}
-  ${act&&o.status==='accepted'?`<div class="two"><button class="btn small" data-a="ost" data-s="done" data-id="${esc(o.id)}">已完成</button><button class="btn small red" data-a="ost" data-s="cancelled" data-id="${esc(o.id)}">取消订单</button></div>`:''}</div>`}
+  ${act&&o.status==='accepted'?`<div class="two"><button class="btn small" data-a="ostep" data-s="packing" data-id="${esc(o.id)}">开始打包</button><button class="btn small" data-a="ostep" data-s="shipped" data-id="${esc(o.id)}">已寄出</button></div>`:''}
+  ${act&&o.status==='packing'?`<div class="two"><button class="btn small" data-a="ostep" data-s="shipped" data-id="${esc(o.id)}">已寄出</button><button class="btn small" data-a="ostep" data-s="done" data-id="${esc(o.id)}">已完成（自取/送到）</button></div>`:''}
+  ${act&&o.status==='accepted'?`<div class="two"><button class="btn small" data-a="ostep" data-s="done" data-id="${esc(o.id)}">已完成（自取/送到）</button><button class="btn small red" data-a="ost" data-s="cancelled" data-id="${esc(o.id)}">取消订单</button></div>`:''}
+  ${act&&o.status==='packing'?`<button class="btn small red full" data-a="ost" data-s="cancelled" data-id="${esc(o.id)}">取消订单</button>`:''}
+  ${act&&o.status==='shipped'?`<button class="btn small full" data-a="ostep" data-s="done" data-id="${esc(o.id)}">顾客收到了，已完成</button>`:''}</div>`}
 async function loadOrders(ids){let q=sb.from('orders').select('*,merchant:merchants(name)').order('created_at',{ascending:false}).limit(200);if(ids)q=q.in('merchant_id',ids.length?ids:['00000000-0000-0000-0000-000000000000']);const {data,error}=await q;orders=data||[];newCount=orders.filter(o=>o.status==='new').length;return error}
 
 /* ---------- 弹窗 ---------- */
@@ -76,9 +85,9 @@ async function render(){if(!me)return;
    <h2>管理员</h2><div class="card">${adm.error?`<p class="note">要先在 Supabase 跑 step3.sql，这里才能用。</p>`:(adm.data||[]).map(x=>`<div class="row"><div class="tx"><b>${esc(x.email)}</b>${x.email===me.email?'<small>你自己</small>':''}</div>${(adm.data||[]).length>1?`<button class="btn small red" data-a="rmAdmin" data-email="${esc(x.email)}">移除</button>`:''}</div>`).join('')}
    ${adm.error?'':`<label for="newAdmin">新增管理员（对方要先在商家后台注册）</label><div class="two"><input id="newAdmin" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="addAdmin">新增</button></div><p class="msg" id="admMsg"></p>`}</div>`;return}
  const {data}=await sb.from('merchants').select('*').eq('owner',me.id).order('created_at');
- mine=data||[];const oerr=await loadOrders(mine.map(m=>m.id));
+ mine=data||[];const oerr=await loadOrders(mine.map(m=>m.id));if(!oerr)checkNew();
  const tabs=`<div class="tabs" style="margin-top:12px"><button data-v="shops" class="${view==='shops'?'on':''}">我的摊位</button><button data-v="orders" class="${view==='orders'?'on':''}">订单${newCount?' ('+newCount+' 新)':''}</button></div>`;
- if(view==='orders'){const groups=[['new','新订单'],['accepted','已接单'],['done','已完成'],['cancelled','已取消']];
+ if(view==='orders'){const groups=[['new','新订单'],['accepted','已接单'],['packing','打包中'],['shipped','已寄出'],['done','已完成'],['cancelled','已取消']];
   app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p>${tabs}${oerr?`<div class="card"><p class="note">订单功能还没开好：管理员要先在 Supabase 跑 step4.sql。</p></div>`:orders.length?groups.map(([k,t])=>{const os=orders.filter(o=>o.status===k);return os.length?`<h2>${t}（${os.length}）</h2>`+os.map(o=>orderCard(o,true)).join(''):''}).join(''):'<div class="card"><p class="empty">还没有订单。顾客在小街你的摊位下单，就会出现在这里。</p></div>'}`;return}
  app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p>${tabs}<h2>我的摊位</h2>${mine.length?mine.map(m=>{const st=stalls.find(s=>s.merchant_id===m.id);return `<div class="card"><div class="shop"><div class="sign" style="${signCss(m)}"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></div></div>
   <p class="msg"><span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span> ${st?st.no+' 号摊位，在小街上看得到':m.status==='pending'?'等管理员审核和分摊位'+(m.wanted_stall?'（你想要 '+m.wanted_stall+' 号）':''):m.status==='approved'?'已通过，等分摊位':'请联系管理员'}</p>
@@ -88,7 +97,10 @@ async function render(){if(!me)return;
 app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.v){view=b.dataset.v;render();return}
  const a=b.dataset.a;
- if(a==='ost'){const st=b.dataset.s;if(st==='cancelled'&&!confirm('确定取消这张订单？库存会加回去。'))return;b.disabled=true;const {error}=await sb.from('orders').update({status:st}).eq('id',b.dataset.id);if(error){alert(error.message);b.disabled=false;return}render();return}
+ if(a==='ost'){const st=b.dataset.s;if(st==='cancelled'&&!confirm('确定取消这张订单？现货的库存会加回去。'))return;const lbl=b.textContent;b.disabled=true;b.textContent='处理中…';
+  const r=await advance(b.dataset.id,st,{});if(!r.ok){b.disabled=false;b.textContent=lbl;toast(r.msg,true);return}
+  toast((OST[st]||'已更新')+' #'+r.no+(st==='accepted'?'，已经移到「已接单」':''));seenNew=null;await render();return}
+ if(a==='ostep'){openStep(b.dataset.id,b.dataset.s);return}
  if(a==='new')openNew();
  if(a==='edit')openEditor(b.dataset.id);
  if(a==='manage')openManage(b.dataset.id);
@@ -266,11 +278,43 @@ sheet.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
   if(fId)ed.fq=ed.fq.map(x=>x.id===fId?r.data:x);else ed.fq.push(r.data);close();return}
 });
 
+/* ---------- 订单下一步 ---------- */
+async function advance(id,st,x){let r;try{r=await sb.rpc('order_advance',{oid:id,st,photo:x.photo||'',shot:x.shot||null,memo:x.memo||'',cour:x.cour||'',trk:x.trk||''})}catch(err){r={error:err}}
+ if(!r.error&&r.data&&r.data.length)return {ok:true,no:r.data[0].order_no};
+ const m=String(r.error?.message||'');
+ if(r.error&&/order_advance|function|schema cache/i.test(m)&&['accepted','done','cancelled'].includes(st)){let u;try{u=await sb.from('orders').update({status:st}).eq('id',id).select('id,no')}catch(err){u={error:err}}
+  if(!u.error&&u.data&&u.data.length)return {ok:true,no:u.data[0].no};return {ok:false,msg:u.error?'没有成功：'+(u.error.message||u.error):'没有改到这张订单。请按右上角退出，重新登录再试一次。'}}
+ if(r.error&&/order_advance|function|schema cache/i.test(m))return {ok:false,msg:'打包、寄出和照片要先在 Supabase 跑 step6.sql 才能用。'};
+ return {ok:false,msg:r.error?'没有成功：'+m:'没有改到这张订单，请刷新再试。'}}
+let stepFile=null;
+function openStep(id,st){const o=orders.find(x=>x.id===id);if(!o)return;stepFile=null;
+ open(`${head('#'+o.no+' 改成「'+OST[st]+'」')}<form id="stepF" data-id="${esc(id)}" data-s="${esc(st)}">
+  ${st==='shipped'?`<label for="sCour">快递公司（可以不填）</label><input id="sCour" maxlength="40" placeholder="例如 J&amp;T、Pos Laju、自己送"><label for="sTrk">追踪单号（可以不填）</label><input id="sTrk" maxlength="60" inputmode="text" placeholder="顾客会看到，可以一键复制">`:''}
+  <label for="sPhoto">${st==='packing'?'打包照片':st==='shipped'?'寄出照片（例如贴好单的包裹）':'照片'}（可以不放）</label><input id="sPhoto" type="file" accept="image/*"><p class="note" id="sShot">顾客会在订单页看到这张照片。手机直接拍的照片会有「小街实拍」印章。</p>
+  <label for="sMemo">给顾客的话（可以不填）</label><input id="sMemo" maxlength="120" placeholder="${st==='packing'?'例如：明天早上寄出':st==='shipped'?'例如：大概 2 到 3 天到':'例如：谢谢光临'}">
+  <button class="btn full" type="submit">确定，改成「${esc(OST[st])}」</button><p class="msg" id="sMsg"></p></form>`)}
+sheet.addEventListener('change',async e=>{if(e.target.id==='sPhoto'){stepFile=e.target.files[0]||null;const n=$('sShot');if(n&&stepFile){const sh=await JalanPhoto.exifDate(stepFile);n.textContent=sh?'读到拍摄时间：'+when(sh)+'，会显示「小街实拍」印章。':'读不到拍摄时间，顾客会看到「非实拍」。'}}});
+sheet.addEventListener('submit',async e=>{if(e.target.id!=='stepF')return;e.preventDefault();const f=e.target,btn=f.querySelector('button[type=submit]'),msg=$('sMsg');btn.disabled=true;btn.textContent='处理中…';
+ const x={memo:($('sMemo')?.value||'').trim(),cour:($('sCour')?.value||'').trim(),trk:($('sTrk')?.value||'').trim()};
+ try{if(stepFile){x.shot=await JalanPhoto.exifDate(stepFile);const blob=await JalanPhoto.shrink(stepFile);const path=me.id+'/o'+Date.now()+'.jpg';const up=await sb.storage.from('product-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(up.error)throw up.error;x.photo=sb.storage.from('product-photos').getPublicUrl(path).data.publicUrl}}
+ catch(err){btn.disabled=false;btn.textContent='再试一次';msg.className='msg err';msg.textContent='照片没有上传成功：'+(err.message||err);return}
+ const r=await advance(f.dataset.id,f.dataset.s,x);if(!r.ok){btn.disabled=false;btn.textContent='再试一次';msg.className='msg err';msg.textContent=r.msg;return}
+ toast(OST[f.dataset.s]+' #'+r.no+'，顾客的订单页会跟着更新');closeAll()});
+
 /* ---------- 启动 ---------- */
 async function boot(){const {data}=await sb.auth.getSession();me=data.session?.user||null;
  if(!me){$('outBtn').hidden=true;authView();return}
  $('outBtn').hidden=false;const r=await sb.rpc('is_admin');admin=!!r.data;await render();
  if(!window.__oc){window.__oc=sb.channel('orders').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{clearTimeout(window.__ot);window.__ot=setTimeout(()=>{if(!stack.length)render()},800)}).subscribe()}}
+/* ---------- 提示和新订单提醒 ---------- */
+function toast(t,bad){let el=$('toast');if(!el){el=document.createElement('div');el.id='toast';document.body.appendChild(el)}el.className='toast'+(bad?' bad':'');el.textContent=t;el.hidden=false;void el.offsetWidth;el.classList.add('on');clearTimeout(window.__tt);window.__tt=setTimeout(()=>{el.classList.remove('on')},bad?6000:3500)}
+let seenNew=null;
+function ding(){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const c=window.__ac||(window.__ac=new C());const o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.setValueAtTime(.25,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.5);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.5)}catch(_){}try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(_){}}
+function checkNew(){if(!me||admin&&document.body.dataset.mode==='admin')return;const ids=orders.filter(o=>o.status==='new').map(o=>o.id);
+ if(seenNew){const fresh=orders.filter(o=>o.status==='new'&&!seenNew.has(o.id));if(fresh.length){ding();toast('收到新订单 #'+fresh.map(o=>o.no).join('、#')+'，在「订单」里')}}
+ seenNew=new Set(ids);document.title=(ids.length?'('+ids.length+') ':'')+document.title.replace(/^\(\d+\) /,'')}
+document.addEventListener('click',()=>{try{window.__ac&&window.__ac.resume()}catch(_){}},{passive:true});
+setInterval(()=>{if(me&&!stack.length&&document.visibilityState==='visible')render()},30000);
 sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){me=null}});
 boot();
 }

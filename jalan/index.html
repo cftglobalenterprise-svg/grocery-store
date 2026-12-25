@@ -592,6 +592,7 @@ sheet.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retu
  if(b.dataset.a==='qadd'||b.dataset.a==='qdec'){const sh=SHOPS.find(x=>x.id===b.dataset.s),it=sh&&sh.items.find(x=>x.id===b.dataset.i);if(!it)return;const c=cartOf(sh.id);if(b.dataset.a==='qadd'){if(it.stock!=null&&(c[it.id]||0)>=it.stock)return;c[it.id]=(c[it.id]||0)+1}else{c[it.id]=Math.max(0,(c[it.id]||0)-1);if(!c[it.id])delete c[it.id]}updBag();const st=$('sbody').scrollTop;renderQuick();$('sbody').scrollTop=st;return}
  if(b.dataset.a==='qbag'){const i=SHOPS.findIndex(x=>x.id===b.dataset.s);if(i>=0){cur=i;tab='bag';renderShop()}return}
  if(b.dataset.a==='qtab'){qTab=b.dataset.t;renderQuick();return}
+ if(b.dataset.a==='copyol'){const u=b.dataset.u;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>{b.textContent='已复制'},()=>{prompt('长按复制这个链接',u)});return}
  if(b.dataset.a==='again'){const o=pastOrders()[+b.dataset.i];const i=SHOPS.findIndex(x=>x.id===o.shop);if(i<0){b.textContent='这间店现在不在街上';return}const sh=SHOPS[i],c=cartOf(sh.id);let miss=0;o.lines.forEach(l=>{const it=sh.items.find(x=>x.id===l.id);if(!it){miss++;return}c[it.id]=it.stock!=null?Math.min(it.stock,l.qty):l.qty});updBag();cur=i;tab='bag';renderShop();if(miss){const n=document.createElement('p');n.className='err';n.textContent=miss+' 样东西已经卖完或下架，没有放进袋子。';$('sbody').prepend(n)}return}
  if(b.dataset.t){tab=b.dataset.t;renderShop();return}
  const a=b.dataset.a;if(!a)return;
@@ -617,8 +618,9 @@ async function placeOrder(s,b){if(placing)return;const out=$('ordOut'),tel=($('c
  placing=false;
  if(r.error||!r.data||!r.data.length){b.disabled=false;b.textContent='下单给 '+s.name;out.innerHTML='<p class="err">'+esc(r.error?r.error.message:'下单没有成功，请再试一次')+'</p>';return}
  const o=r.data[0],text=orderText(s)+'\n订单号 #'+o.order_no;
- savePast(s,lines.map(l=>({id:l.id,qty:l.qty,n:(s.items.find(x=>x.id===l.id)||{}).n||''})));S.carts[s.id]={};S.notes[s.id]='';updBag();
+ savePast(s,lines.map(l=>({id:l.id,qty:l.qty,n:(s.items.find(x=>x.id===l.id)||{}).n||''})),o);const ol=o.order_token?orderLink(o.order_token):'';S.carts[s.id]={};S.notes[s.id]='';updBag();
  $('sbody').innerHTML=`<div class="ok"><b>订单已经送到 ${esc(s.name)}</b><p>订单号 #${esc(o.order_no)}${+o.order_total?'，合计约 RM'+esc(+o.order_total):''}${o.quote?'（有要报价的项目）':''}。店家会用你留的电话联系你。</p></div>
+  ${ol?`<div class="ok" style="background:var(--soft)"><b style="font-size:16px">你的订单链接</b><p>打开就看得到订单走到哪一步：已接单、打包、寄出、完成。这部手机的「快速买 → 我的订单」也找得到。</p><a class="main" style="display:grid;place-items:center;text-decoration:none" href="${esc(ol)}" target="_blank" rel="noopener">看我的订单</a><button class="main" style="background:var(--soft);color:var(--ink);border:1px solid var(--line,#ccc)" data-a="copyol" data-u="${esc(ol)}">复制链接</button><a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent('我在金马伦小街的订单 #'+o.order_no+'：'+ol)}" target="_blank" rel="noopener">用 WhatsApp 存给自己</a></div>`:''}
   ${s.wa?`<a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${encodeURIComponent(s.wa)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">也用 WhatsApp 告诉店家</a>`:''}
   <button class="main" data-a="x" style="background:var(--soft);color:var(--ink)">继续逛</button>`;
  setTimeout(refresh,800)}
@@ -645,8 +647,9 @@ function listHtml(){return `<div class="shead" style="background:var(--tea)"><bu
 /* ===== 快速买 ===== */
 let qTab='all',qText='';
 function pastOrders(){try{return JSON.parse(localStorage.getItem('jalan-orders')||'[]')}catch(_){return []}}
-function savePast(s,lines){try{const a=pastOrders();a.unshift({shop:s.id,name:s.name,at:Date.now(),lines});localStorage.setItem('jalan-orders',JSON.stringify(a.slice(0,10)))}catch(_){}}
-function renderQuick(){const tabs=`<div class="tabs"><button data-a="qtab" data-t="all" class="${qTab==='all'?'on':''}">找商品</button><button data-a="qtab" data-t="again" class="${qTab==='again'?'on':''}">再买一次</button><button data-a="qtab" data-t="list" class="${qTab==='list'?'on':''}">摊位</button></div>`;
+function orderLink(t){return location.href.split('?')[0].split('#')[0].replace(/[^/]*$/,'')+'order.html?t='+encodeURIComponent(t)}
+function savePast(s,lines,o){try{const a=pastOrders();a.unshift({shop:s.id,name:s.name,at:Date.now(),lines,no:o&&o.order_no,tok:o&&o.order_token});localStorage.setItem('jalan-orders',JSON.stringify(a.slice(0,10)))}catch(_){}}
+function renderQuick(){const tabs=`<div class="tabs"><button data-a="qtab" data-t="all" class="${qTab==='all'?'on':''}">找商品</button><button data-a="qtab" data-t="again" class="${qTab==='again'?'on':''}">我的订单</button><button data-a="qtab" data-t="list" class="${qTab==='list'?'on':''}">摊位</button></div>`;
  let body='';
  if(qTab==='all'){const q=qText.trim().toLowerCase();const rows=[];SHOPS.forEach(sh=>{if(sh.empty)return;sh.items.forEach(it=>{if(!q||(it.n+' '+sh.name+' '+it.d).toLowerCase().includes(q))rows.push([sh,it])})});
   const carts=SHOPS.filter(sh=>Object.values(cartOf(sh.id)).some(v=>v>0));
@@ -654,7 +657,7 @@ function renderQuick(){const tabs=`<div class="tabs"><button data-a="qtab" data-
   <div id="qList">${rows.length?rows.map(([sh,it])=>{const n=cartOf(sh.id)[it.id]||0;return `<div class="qrow"><div class="th" style="${it.photo?`background-image:url('${esc(it.photo)}')`:`background:${sh.color}`}"></div><div class="tx"><b>${esc(it.n)}</b><small>${esc(sh.name)} · ${rm(it.p)}${it.pre?' · 预购':''}${it.photo&&!it.shot?' · 非实拍':''}</small></div>
    <div class="qty">${n?`<button data-a="qdec" data-s="${esc(sh.id)}" data-i="${esc(it.id)}" aria-label="减少">−</button><span>${n}</span><button data-a="qadd" data-s="${esc(sh.id)}" data-i="${esc(it.id)}" aria-label="增加">+</button>`:`<button class="add" data-a="qadd" data-s="${esc(sh.id)}" data-i="${esc(it.id)}">放进袋子</button>`}</div></div>`}).join(''):'<p class="empty">找不到，换个字试试</p>'}</div>
   ${carts.length?`<div class="qbar">${carts.map(sh=>`<button class="main" style="margin:0" data-a="qbag" data-s="${esc(sh.id)}">去 ${esc(sh.name)} 结账（${Object.values(cartOf(sh.id)).reduce((a,b)=>a+b,0)}）</button>`).join('')}</div>`:''}`}
- else if(qTab==='again'){const a=pastOrders();body=a.length?a.map((o,i)=>`<div class="qrow"><div class="tx"><b>${esc(o.name)}</b><small>${esc(md(o.at))} · ${o.lines.map(l=>esc(l.n)+' ×'+(+l.qty)).join('、')}</small></div><button class="main" style="margin:0;width:auto;padding:0 14px" data-a="again" data-i="${i}">再买一次</button></div>`).join(''):'<p class="empty">你在这部手机上还没下过单。下过单以后，这里一按就能再买一次。</p>'}
+ else if(qTab==='again'){const a=pastOrders();body=a.length?a.map((o,i)=>`<div class="qrow"><div class="tx"><b>${esc(o.name)}</b><small>${o.no?'#'+esc(o.no)+' · ':''}${esc(md(o.at))} · ${o.lines.map(l=>esc(l.n)+' ×'+(+l.qty)).join('、')}</small></div><div style="display:flex;gap:6px;flex-shrink:0">${o.tok?`<a class="main" style="margin:0;width:auto;padding:0 12px;display:grid;place-items:center;text-decoration:none;background:var(--soft);color:var(--ink)" href="${esc(orderLink(o.tok))}" target="_blank" rel="noopener">看订单</a>`:''}<button class="main" style="margin:0;width:auto;padding:0 12px" data-a="again" data-i="${i}">再买一次</button></div></div>`).join(''):'<p class="empty">你在这部手机上还没下过单。下过单以后，这里看得到订单进度，也能一按再买一次。</p>'}
  else body=SHOPS.map((sh,i)=>`<div class="list"><button data-a="go" data-i="${i}"><span class="dot" style="background:${sh.color}"></span><span><b>${sh.no}. ${esc(sh.name)}${sh.sample?'（示例店）':''}</b><small>${esc(sh.tag)}</small></span></button></div>`).join('');
  const keep=document.activeElement&&document.activeElement.id==='qIn';
  openSheet(`<div class="shead" style="background:var(--tea)"><button class="x" data-a="x" aria-label="关闭">×</button><h2>快速买</h2><p>不想走路？直接找东西放进袋子</p></div>${tabs}<div class="sbody" id="sbody">${body}</div>`);
