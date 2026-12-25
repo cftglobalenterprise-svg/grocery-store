@@ -16,8 +16,41 @@ main{max-width:560px;margin:0 auto;padding:14px}
 h1{font-size:20px;margin:2px 0 4px}.sub{color:var(--mute);font-size:13px}
 .big{display:inline-block;margin-top:8px;padding:6px 12px;border-radius:999px;background:var(--ok);color:#fff;font-weight:700}
 .big.cancel{background:var(--warn)}
+/* 动画 */
+.anim{border-radius:16px;overflow:hidden;margin-bottom:12px;background:linear-gradient(light-dark(#cfe8f5,#1d3346),light-dark(#eef7e8,#1b2a20));position:relative}
+.anim svg{display:block;width:100%;height:auto}
+.anim .cap{position:absolute;left:12px;bottom:10px;background:rgba(255,255,255,.88);color:#1d2a23;font-weight:700;padding:4px 10px;border-radius:999px;font-size:14px}
+@keyframes nod{0%,100%{transform:rotate(0)}50%{transform:rotate(9deg)}}
+@keyframes print{0%{transform:translateY(-26px)}70%,100%{transform:translateY(0)}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes flapL{0%,20%{transform:rotate(-120deg)}60%,100%{transform:rotate(0)}}
+@keyframes flapR{0%,30%{transform:rotate(120deg)}70%,100%{transform:rotate(0)}}
+@keyframes stick{0%,70%{transform:scale(0)}85%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes road{to{stroke-dashoffset:-40}}
+@keyframes hills{to{transform:translateX(-180px)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes truck{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes drop{0%{transform:translateY(-70px)}55%{transform:translateY(0)}70%{transform:translateY(-10px)}85%,100%{transform:translateY(0)}}
+@keyframes fall{0%{transform:translateY(-30px) rotate(0)}100%{transform:translateY(160px) rotate(540deg)}}
+@keyframes popin{0%{transform:scale(.6)}60%{transform:scale(1.1)}100%{transform:scale(1)}}
+.fb{transform-box:fill-box}
+.nod{animation:nod 1.2s ease-in-out infinite;transform-origin:50% 100%}
+.print{animation:print 2.2s ease-out infinite}
+.bob{animation:bob 1.6s ease-in-out infinite}
+.flapL{animation:flapL 2.6s ease-in-out infinite alternate;transform-origin:0% 100%}
+.flapR{animation:flapR 2.6s ease-in-out infinite alternate;transform-origin:100% 100%}
+.stick{animation:stick 2.6s ease-out infinite alternate;transform-origin:50% 50%}
+.road{stroke-dasharray:22 18;animation:road .6s linear infinite}
+.hills{animation:hills 9s linear infinite}
+.wheel{animation:spin .5s linear infinite;transform-origin:50% 50%}
+.truck{animation:truck .35s ease-in-out infinite}
+.drop{animation:drop 2.4s ease-out infinite}
+.conf{animation:fall 2.6s linear infinite}
+.popin{animation:popin .8s ease-out both;transform-origin:50% 50%}
+@media (prefers-reduced-motion:reduce){.anim *{animation:none!important}}
+/* 时间线 */
 .tl{list-style:none;margin:0;padding:0}
-.tl li{position:relative;padding:0 0 18px 30px}
+.tl li{position:relative;padding:0 0 14px 30px}
 .tl li:before{content:"";position:absolute;left:8px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--line);border:2px solid var(--line)}
 .tl li:after{content:"";position:absolute;left:14px;top:22px;bottom:0;width:2px;background:var(--line)}
 .tl li:last-child:after{display:none}
@@ -25,74 +58,136 @@ h1{font-size:20px;margin:2px 0 4px}.sub{color:var(--mute);font-size:13px}
 .tl li.done:after{background:var(--ok)}
 .tl li.now:before{box-shadow:0 0 0 5px light-dark(#cdebd9,#1e4a33)}
 .tl li.cx:before{background:var(--warn);border-color:var(--warn)}
-.tl b{display:block}.tl small{color:var(--mute)}
-.tl li.todo b{color:var(--mute);font-weight:500}
-.ph{position:relative;margin-top:8px;border-radius:12px;overflow:hidden;background:var(--soft)}
-.ph img{display:block;width:100%;max-height:360px;object-fit:contain}
-.seal{position:absolute;right:8px;bottom:8px;background:rgba(30,122,79,.92);color:#fff;border:2px solid #fff;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
-.nonreal{position:absolute;left:0;right:0;bottom:0;background:rgba(179,38,30,.92);color:#fff;text-align:center;font-weight:700;font-size:13px;padding:5px}
-.note{background:var(--soft);border-radius:10px;padding:8px 10px;margin-top:6px;font-size:14px}
+.tl .hd{display:flex;justify-content:space-between;gap:8px;align-items:baseline;width:100%;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.tl .hd b{font-weight:700}.tl .hd small{color:var(--mute);white-space:nowrap}
+.tl .hd .arr{color:var(--mute);font-size:12px;margin-left:4px}
+.tl li.todo .hd{cursor:default}.tl li.todo b{color:var(--mute);font-weight:500}
+.tl .body{margin-top:4px;color:var(--mute);font-size:14px}
+.thumbs{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.thumb{position:relative;width:76px;height:76px;border-radius:10px;overflow:hidden;border:0;padding:0;background:var(--soft);cursor:pointer}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb span{position:absolute;left:0;right:0;bottom:0;font-size:10px;font-weight:700;color:#fff;text-align:center;padding:1px}
+.thumb .s{background:rgba(30,122,79,.92)}.thumb .n{background:rgba(179,38,30,.92)}
+.note{background:var(--soft);border-radius:10px;padding:8px 10px;margin-top:6px;font-size:14px;color:var(--ink)}
 .row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}.tot{font-weight:700;font-size:16px}
-.btn{display:grid;place-items:center;width:100%;min-height:46px;border:0;border-radius:12px;background:var(--ok);color:#fff;font:inherit;font-weight:700;text-decoration:none;margin-top:8px;cursor:pointer}
+.btn{display:grid;place-items:center;width:100%;min-height:48px;border:0;border-radius:12px;background:var(--ok);color:#fff;font:inherit;font-weight:700;text-decoration:none;margin-top:8px;cursor:pointer;position:relative;overflow:hidden}
 .btn.ghost{background:var(--soft);color:var(--ink)}
-.trk{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--soft);border-radius:12px;padding:10px;margin-top:8px}
-.trk code{font-size:16px;font-weight:700;word-break:break-all}
-.trk button{border:0;border-radius:10px;padding:8px 12px;background:var(--ok);color:#fff;font:inherit;font-weight:700}
+.btn input{position:absolute;inset:0;opacity:0;font-size:0;cursor:pointer}
+.trk{background:var(--soft);border-radius:12px;padding:10px;margin-top:8px}
+.trk code{font-size:17px;font-weight:700;word-break:break-all;display:block;color:var(--ink)}
+.trk .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.trk .two .btn{min-height:42px;margin-top:8px}
+.recv{border:2px solid var(--ok)}
 .msg{text-align:center;color:var(--mute);padding:40px 10px}
 .live{color:var(--mute);font-size:12px;text-align:center}
+/* 弹窗 */
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.ov.open{display:flex}
+.pop{background:var(--card);border-radius:18px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:14px;position:relative}
+.pop img{width:100%;border-radius:12px;display:block}
+.pop .x{position:absolute;right:10px;top:8px;border:0;background:var(--soft);color:var(--ink);width:34px;height:34px;border-radius:50%;font-size:20px;cursor:pointer}
+.seal{display:inline-block;margin-top:8px;background:var(--ok);color:#fff;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700}
+.seal.n{background:var(--warn)}
+.err{color:var(--warn)}
 </style>
 </head>
 <body>
 <header><b>我的订单</b><a href="./">去小街</a></header>
 <main id="app"><p class="msg">正在打开订单…</p></main>
+<div class="ov" id="ov"><div class="pop" id="pop"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
 <script src="config.js"></script>
+<script src="photo.js"></script>
+<script src="courier.js"></script>
 <script>
 (function(){
-const $=id=>document.getElementById(id),app=$('app');
+const $=id=>document.getElementById(id),app=$('app'),ov=$('ov'),pop=$('pop');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tok=new URLSearchParams(location.search).get('t')||'';
-const FLOW=[['new','已下单','订单送到店家了'],['accepted','已接单','店家开始处理你的订单'],['packing','打包中','店家在帮你打包'],['shipped','已寄出','包裹在路上'],['done','已完成','订单完成，谢谢光临']];
-const NAME={new:'已下单',accepted:'已接单',packing:'打包中',shipped:'已寄出',done:'已完成',cancelled:'已取消'};
-const tm=s=>{if(!s)return '';const d=new Date(s);return d.toLocaleString('zh-CN',{timeZone:'Asia/Kuala_Lumpur',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})};
+const FLOW=[['new','已下单','订单送到店家了'],['accepted','已接单','店家开始处理你的订单'],['packing','打包中','店家在帮你打包'],['shipped','已寄出','包裹在路上'],['delivered','已送达','包裹送到了'],['done','已完成','订单完成，谢谢光临']];
+const NAME={new:'已下单',accepted:'已接单',packing:'打包中',shipped:'运输中',delivered:'已送达',done:'已完成',cancelled:'已取消'};
+const tm=s=>{if(!s)return '';return new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Kuala_Lumpur',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})};
 const md=s=>{const d=new Date(new Date(s).toLocaleString('en-US',{timeZone:'Asia/Kuala_Lumpur'}));return (d.getMonth()+1)+'/'+d.getDate()};
 const money=n=>'RM'+(+n).toFixed(2).replace(/\.00$/,'');
-let sb=null,last='',timer=null;
+let sb=null,last='',timer=null,cur=null,openSet=new Set(),photos=[];
 if(!/^[0-9a-f-]{36}$/i.test(tok)){app.innerHTML='<p class="msg">这个订单链接不完整。请从下单后的「看我的订单」按钮打开，或者在小街的「快速买 → 我的订单」找。</p>';return}
 try{sb=window.supabase.createClient(JALAN.url,JALAN.key,{auth:{persistSession:false}})}catch(e){app.innerHTML='<p class="msg">打不开，请检查网络再刷新。</p>';return}
 
-function photo(st){if(!st.photo)return '';return `<div class="ph"><img src="${esc(st.photo)}" alt="" loading="lazy">${st.shot?`<span class="seal">小街实拍 ${esc(md(st.shot))}</span>`:'<span class="nonreal">非实拍</span>'}</div>`}
-function render(o){
+/* ---------- 每一步的小动画 ---------- */
+function scene(st){
+ const hill=`<g class="hills">${[0,180,360].map(x=>`<path d="M${x-20} 112 Q${x+30} 60 ${x+80} 96 T${x+180} 92 L${x+180} 140 L${x-20} 140Z" fill="#7fbf7a"/><path d="M${x+5} 104 q20-8 40 0 M${x+15} 96 q22-8 44 0 M${x+95} 102 q20-8 40 0" stroke="#4e9a55" stroke-width="3" fill="none"/>`).join('')}</g>`;
+ const ground='<rect x="0" y="112" width="360" height="28" fill="#d8cfb8"/>';
+ if(st==='new')return `<svg viewBox="0 0 360 140">${ground}<g class="bob fb"><rect x="150" y="22" width="60" height="96" rx="10" fill="#1d2a4a"/><rect x="156" y="32" width="48" height="72" rx="4" fill="#fff"/><circle cx="180" cy="66" r="15" fill="#1e7a4f"/><path d="M172 66 l6 6 l11-12" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></g></svg>`;
+ if(st==='accepted')return `<svg viewBox="0 0 360 140">${ground}<path d="M110 40 L250 40 L262 58 L98 58Z" fill="#e2384d"/><path d="M98 58 h164 v8 h-164z" fill="#fff" opacity=".9"/><rect x="104" y="66" width="152" height="46" fill="#f4e3c3"/><g class="nod fb"><circle cx="150" cy="78" r="13" fill="#f2c9a0"/><path d="M137 74 q13-14 26 0" fill="#2b2018"/><circle cx="146" cy="78" r="1.8" fill="#222"/><circle cx="155" cy="78" r="1.8" fill="#222"/><path d="M146 84 q4 3 8 0" stroke="#222" stroke-width="1.6" fill="none"/></g><rect x="134" y="92" width="34" height="20" fill="#1e7a4f"/><rect x="196" y="82" width="40" height="18" rx="3" fill="#555"/><g><clipPath id="cp"><rect x="200" y="100" width="32" height="40"/></clipPath><g clip-path="url(#cp)"><g class="print"><rect x="203" y="100" width="26" height="30" fill="#fff" stroke="#ccc"/><path d="M207 108 h18 M207 114 h14 M207 120 h18" stroke="#999" stroke-width="2"/></g></g></g></svg>`;
+ if(st==='packing')return `<svg viewBox="0 0 360 140">${ground}<rect x="140" y="62" width="80" height="50" fill="#c8955a"/><rect x="140" y="62" width="80" height="6" fill="#b07f48"/><rect class="flapL fb" x="140" y="54" width="40" height="8" fill="#d9a86c"/><rect class="flapR fb" x="180" y="54" width="40" height="8" fill="#d9a86c"/><g class="stick fb"><circle cx="180" cy="88" r="13" fill="#1e7a4f"/><text x="180" y="92" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">小街</text></g></svg>`;
+ if(st==='shipped')return `<svg viewBox="0 0 360 140">${hill}${ground}<line x1="0" y1="126" x2="360" y2="126" stroke="#fff" stroke-width="3" class="road"/><g class="truck"><rect x="120" y="70" width="80" height="40" rx="4" fill="#f6f6f6" stroke="#1d2a4a" stroke-width="2"/><text x="160" y="95" text-anchor="middle" font-size="12" font-weight="700" fill="#1e7a4f">金马伦小街</text><path d="M200 82 h22 l14 14 v14 h-36z" fill="#1d2a4a"/><rect x="206" y="86" width="14" height="10" fill="#cfe8f5"/></g><g class="wheel fb"><circle cx="142" cy="112" r="9" fill="#222"/><rect x="141" y="105" width="2" height="14" fill="#888"/></g><g class="wheel fb"><circle cx="222" cy="112" r="9" fill="#222"/><rect x="221" y="105" width="2" height="14" fill="#888"/></g></svg>`;
+ if(st==='delivered')return `<svg viewBox="0 0 360 140">${ground}<rect x="150" y="30" width="80" height="82" fill="#fff8ee"/><path d="M142 34 L190 6 L238 34Z" fill="#b5487a"/><rect x="176" y="62" width="28" height="50" rx="2" fill="#8a5a3a"/><circle cx="199" cy="88" r="2" fill="#f5d36b"/><g class="drop"><rect x="120" y="88" width="36" height="24" fill="#c8955a"/><rect x="135" y="88" width="6" height="24" fill="#1e7a4f"/></g></svg>`;
+ if(st==='done')return `<svg viewBox="0 0 360 140">${ground}<g class="popin fb"><circle cx="180" cy="66" r="30" fill="#1e7a4f"/><path d="M166 66 l10 10 l20-22" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>${[30,70,110,150,210,250,290,330,50,270].map((x,i)=>`<rect class="conf fb" x="${x}" y="-10" width="7" height="12" fill="${['#e2384d','#f5b800','#1d5fa8','#1e7a4f','#b5487a'][i%5]}" style="animation-delay:${(i*.27).toFixed(2)}s"/>`).join('')}</svg>`;
+ return `<svg viewBox="0 0 360 140">${ground}<circle cx="180" cy="66" r="30" fill="#9aa39d"/><path d="M168 54 l24 24 M192 54 l-24 24" stroke="#fff" stroke-width="6" stroke-linecap="round"/></svg>`}
+
+/* ---------- 画订单 ---------- */
+function thumbs(x){if(!x.photo)return '';const i=photos.push({url:x.photo,shot:x.shot,label:NAME[x.s]||''})-1;
+ return `<div class="thumbs"><button class="thumb" data-ph="${i}" aria-label="看照片"><img src="${esc(x.photo)}" alt="" loading="lazy"><span class="${x.shot?'s':'n'}">${x.shot?'实拍 '+esc(md(x.shot)):'非实拍'}</span></button></div>`}
+function trackBox(o){const c=JalanScan.courierOf(o.courier);if(!o.courier&&!o.tracking)return '';
+ return `<div class="trk"><small class="sub">${esc(c?c.n:o.courier||'快递')}</small>${o.tracking?`<code>${esc(o.tracking)}</code>`:''}
+  ${o.tracking||c&&c.url?`<div class="two">${o.tracking?`<button class="btn ghost" data-cp="${esc(o.tracking)}">复制单号</button>`:''}${c&&c.url?`<button class="btn" data-go="${esc(c.url)}" data-no="${esc(o.tracking||'')}" ${o.tracking?'':'style="grid-column:1/-1"'}>去查件</button>`:''}</div>`:''}
+  ${c&&c.url?'<p class="sub" style="margin:6px 0 0">按「去查件」会先复制单号，打开快递官网后贴上就能查。</p>':''}</div>`}
+function render(o){cur=o;photos=[];
  const steps=o.steps||[],at={};steps.forEach(x=>{at[x.s]=x});
- const cx=o.status==='cancelled';
+ const ended=o.status==='done'||o.status==='cancelled';
  const curIdx=FLOW.findIndex(f=>f[0]===o.status);
- let tl='';
- if(cx){
-  tl=steps.map(x=>`<li class="${x.s==='cancelled'?'cx now':'done'}"><b>${esc(NAME[x.s]||x.s)}</b><small>${esc(tm(x.at))}</small>${x.note?`<div class="note">${esc(x.note)}</div>`:''}${photo(x)}</li>`).join('');
- }else{
-  const shown=FLOW.filter(f=>at[f[0]]||f[0]!=='packing'||curIdx<3);
-  tl=shown.map(f=>{const x=at[f[0]],i=FLOW.findIndex(z=>z[0]===f[0]);const done=!!x||i<=curIdx;
-   return `<li class="${done?'done':'todo'}${f[0]===o.status?' now':''}"><b>${esc(f[1])}</b><small>${x?esc(tm(x.at))+' · ':''}${done?esc(f[2]):'还没到这一步'}</small>${x&&x.note?`<div class="note">店家：${esc(x.note)}</div>`:''}${f[0]==='shipped'&&x&&(o.courier||o.tracking)?`<div class="trk"><div><small>${esc(o.courier||'快递')}</small><br><code>${esc(o.tracking||'')}</code></div>${o.tracking?`<button data-cp="${esc(o.tracking)}">复制单号</button>`:''}</div>`:''}${x?photo(x):''}</li>`}).join('');
- }
+ let rows=[];
+ if(ended)rows=steps.map(x=>({s:x.s,x,done:true}));
+ else{const seen=new Set(steps.map(x=>x.s));rows=steps.map(x=>({s:x.s,x,done:true}));
+  FLOW.forEach(([k],i)=>{if(seen.has(k)||i<=curIdx)return;if(k==='packing'&&curIdx>=2)return;rows.push({s:k,done:false})})}
+ const lastDone=rows.filter(r=>r.done).length-1;
+ const tl=rows.map((r,i)=>{const f=FLOW.find(z=>z[0]===r.s),nm=r.s==='cancelled'?'已取消':(f?f[1]:r.s),x=r.x;
+  if(!r.done)return `<li class="todo"><div class="hd"><b>${esc(nm)}</b><small>还没到</small></div></li>`;
+  const isNow=i===lastDone,open=isNow||openSet.has(i);
+  let body='';if(open){const desc=r.s==='done'&&x.by==='customer'?'你按了「我收到了」':r.s==='done'&&x.auto?'寄出 7 天后自动完成':(f?f[2]:'这张订单已经取消');
+   body=`<div class="body">${esc(desc)}</div>${x.note?`<div class="note">店家：${esc(x.note)}</div>`:''}${r.s==='shipped'?trackBox(o):''}${thumbs(x)}`}
+  const extra=!isNow&&(x.note||x.photo||r.s==='shipped');
+  return `<li class="done${isNow?' now':''}${r.s==='cancelled'?' cx':''}"><button class="hd" data-tg="${i}" ${isNow?'disabled':''}><b>${esc(nm)}</b><small>${esc(tm(x.at))}${extra?`<span class="arr">${open?'收起 ▲':'展开 ▼'}</span>`:''}</small></button>${body}</li>`}).join('');
  const items=(o.items||[]).map(l=>`<div class="row"><span>${esc(l.name)} × ${+l.qty}${l.pre?`<br><small class="sub">预购${l.lead?'，约 '+(+l.lead)+' 天':''}</small>`:''}</span><span>${l.price==null?'要报价':money(l.price*l.qty)}</span></div>`).join('');
  const wa=o.shop_wa?`https://wa.me/${encodeURIComponent(o.shop_wa)}?text=${encodeURIComponent('你好，我想问订单 #'+o.no+' 的情况')}`:'';
- app.innerHTML=`<div class="card"><div class="sub">${esc(o.shop)}${o.stall?' · '+esc(o.stall)+' 号摊位':''}</div><h1>订单 #${esc(o.no)}</h1><div class="sub">${esc(tm(o.created_at))} 下单${o.name?' · '+esc(o.name):''}</div><span class="big${cx?' cancel':''}">${esc(NAME[o.status]||o.status)}</span></div>
+ const canRecv=o.status==='shipped'||o.status==='delivered';
+ const cap=o.status==='shipped'?'运输中':NAME[o.status]||o.status;
+ app.innerHTML=`<div class="anim">${scene(o.status)}<span class="cap">${esc(cap)}</span></div>
+  <div class="card"><div class="sub">${esc(o.shop)}${o.stall?' · '+esc(o.stall)+' 号摊位':''}</div><h1>订单 #${esc(o.no)}</h1><div class="sub">${esc(tm(o.created_at))} 下单${o.name?' · '+esc(o.name):''}</div><span class="big${o.status==='cancelled'?' cancel':''}">${esc(cap)}</span></div>
+  ${canRecv?`<div class="card recv"><b>${o.status==='delivered'?'店家说包裹已经送到了':'包裹在路上'}</b><p class="sub" style="margin:4px 0 0">收到包裹后请按下面的按钮，订单就完成了。没按的话，${o.status==='delivered'?'送达':'寄出'} 7 天后会自动完成。</p><button class="btn" data-a="recv">我收到了</button></div>`:''}
   <div class="card"><ul class="tl">${tl}</ul></div>
   <div class="card">${items}<div class="row tot"><span>合计</span><span>${money(o.total)}${o.quote?' + 报价项目':''}</span></div>${o.note?`<div class="note">你的备注：${esc(o.note)}</div>`:''}</div>
   ${wa?`<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp 问店家</a>`:''}
   <button class="btn ghost" id="cpLink">复制这个订单链接</button>
-  <p class="live">${o.status==='done'||cx?'这张订单已经结束。':'店家每更新一步，这页会自动跟着变。'}</p>`;
-}
-async function load(){
+  <p class="live">${ended?'这张订单已经结束。':'店家每更新一步，这页会自动跟着变。'}</p>`}
+async function load(force){
  let r;try{r=await sb.rpc('order_by_token',{t:tok})}catch(e){r={error:e}}
  if(r.error){if(!last)app.innerHTML='<p class="msg">'+(/order_by_token/.test(r.error.message||'')?'订单追踪还没开好，请稍后再看。':'暂时打不开，请检查网络再刷新。')+'</p>';return}
  if(!r.data){app.innerHTML='<p class="msg">找不到这张订单。请确认链接是完整的。</p>';clearInterval(timer);return}
- const k=JSON.stringify(r.data);if(k!==last){last=k;render(r.data)}
- if(r.data.status==='done'||r.data.status==='cancelled')clearInterval(timer);
-}
+ const k=JSON.stringify(r.data);if(force||k!==last){last=k;cur=r.data;if(!ov.classList.contains('open'))render(r.data)}
+ if(r.data.status==='done'||r.data.status==='cancelled')clearInterval(timer)}
+
+/* ---------- 弹窗 ---------- */
+function openPop(html){pop.innerHTML='<button class="x" data-a="x" aria-label="关闭">×</button>'+html;ov.classList.add('open')}
+function closePop(){ov.classList.remove('open');pop.innerHTML='';if(cur)render(cur)}
+ov.addEventListener('click',e=>{if(e.target===ov)closePop()});
+let recvFile=null;
+pop.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.a==='x'){closePop();return}
+ if(b.dataset.a==='recvGo'){b.disabled=true;b.textContent='处理中…';const m=$('rMsg');
+  try{let photo='',shot=null;if(recvFile){shot=await JalanPhoto.exifDate(recvFile);const blob=await JalanPhoto.shrink(recvFile);const path='recv/'+tok+'/'+Date.now()+'.jpg';
+    const up=await sb.storage.from('product-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(up.error)throw up.error;photo=sb.storage.from('product-photos').getPublicUrl(path).data.publicUrl}
+   const r=await sb.rpc('order_received',{t:tok,photo,shot});if(r.error)throw r.error;
+   pop.innerHTML='<button class="x" data-a="x" aria-label="关闭">×</button><h3 style="margin:4px 0 8px">谢谢！订单完成了</h3><p class="sub">店家会看到你已经收到。喜欢的话，可以在 WhatsApp 跟店家说一声。</p><button class="btn" data-a="x">好</button>';await load(true)}
+  catch(err){b.disabled=false;b.textContent='再试一次';m.className='err';m.textContent=/order_received|function/.test(err.message||'')?'这个功能还没开好，请稍后再试。':'没有成功：'+(err.message||err)}}});
+pop.addEventListener('change',async e=>{if(e.target.id!=='rPic')return;recvFile=e.target.files[0]||null;const p=$('rPrev');if(p&&recvFile){p.innerHTML='<img src="'+URL.createObjectURL(recvFile)+'" alt="" style="max-height:200px;object-fit:contain">'}});
 app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.tg!=null){const i=+b.dataset.tg;openSet.has(i)?openSet.delete(i):openSet.add(i);render(cur);return}
+ if(b.dataset.ph!=null){const p=photos[+b.dataset.ph];if(!p)return;openPop(`<h3 style="margin:4px 40px 10px 0">${esc(p.label)}的照片</h3><img src="${esc(p.url)}" alt=""><span class="seal${p.shot?'':' n'}">${p.shot?'小街实拍 · 拍摄时间 '+esc(tm(p.shot)):'非实拍：照片里没有拍摄时间'}</span>`);return}
+ if(b.dataset.a==='recv'){recvFile=null;openPop(`<h3 style="margin:4px 40px 8px 0">确认收到包裹？</h3><p class="sub">按了以后订单就完成。可以顺便放一张开箱照片给店家看（可以不放）。</p><label class="btn ghost">放开箱照片（可以不放）<input type="file" accept="image/*" id="rPic"></label><div id="rPrev" style="margin-top:8px"></div><button class="btn" data-a="recvGo">确认，我收到了</button><p id="rMsg"></p>`);return}
+ if(b.dataset.go){const u=b.dataset.go,no=b.dataset.no;try{if(no&&navigator.clipboard)navigator.clipboard.writeText(no).catch(()=>{})}catch(_){}window.open(u,'_blank','noopener');b.textContent='单号已复制，去官网贴上';return}
  const t=b.id==='cpLink'?location.href:b.dataset.cp;if(!t)return;
  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{const o=b.textContent;b.textContent='已复制';setTimeout(()=>b.textContent=o,1500)},()=>prompt('长按复制',t))});
 load();timer=setInterval(()=>{if(document.visibilityState==='visible')load()},15000);

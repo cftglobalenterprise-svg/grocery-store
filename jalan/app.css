@@ -65,3 +65,17 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--tea);outline-off
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);max-width:88vw;background:#1e5c47;color:#fff;padding:12px 18px;border-radius:14px;font-size:15px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.25);opacity:0;transition:.25s;z-index:999;pointer-events:none;text-align:center}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .toast.bad{background:#b3261e}
+
+.acts{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.acts .btn{margin:0}
+.acts-cancel{display:flex;justify-content:flex-end;border-top:1px dashed #d8ded9;padding-top:10px}
+.acts-cancel .btn{width:auto;padding:0 16px}
+.btn.ghost{background:#e8efe9;color:#1e5c47}
+.linkbtn{display:block;text-align:center;text-decoration:none;margin-top:10px}
+.filebtn{position:relative;overflow:hidden;display:grid;place-items:center;cursor:pointer}
+.filebtn input{position:absolute;inset:0;opacity:0;font-size:0;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px}
+.chipbtn{border:1px solid #c9d6cd;background:#f4f8f5;color:#1e5c47;border-radius:999px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.card.soft{background:#f6f9f7;box-shadow:none;border:1px solid #e1e9e3}
+.note.ok{color:#1e7a4f;font-weight:600}.note.err{color:#b3261e}
+.qrbox{text-align:center;margin-top:8px}.qrbox svg{width:200px;height:200px;background:#fff;border-radius:8px}
