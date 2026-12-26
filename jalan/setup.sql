@@ -147,6 +147,7 @@ create policy f_write on public.faqs for all to authenticated
   using (public.can_edit(merchant_id)) with check (public.can_edit(merchant_id));
 
 -- ---------- 管理员功能（只有管理员能用） ----------
+drop function if exists public.admin_list_merchants();
 create or replace function public.admin_list_merchants()
 returns table (id uuid, name text, tag text, status text, wanted_stall int, stall int, owner_email text, whatsapp text, is_demo boolean, created_at timestamptz)
 language plpgsql stable security definer set search_path = public as $$
