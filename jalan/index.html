@@ -144,7 +144,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226d"></script>
+<script src="config.js?v=20261226e"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -307,9 +307,13 @@ for(let i=0;i<6;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(1,10,6),new
  m.scale.set(5+Math.random()*4,1+Math.random(),2.5);m.position.set(-40+i*15,4+Math.random()*3,-18-Math.random()*10);scene.add(m);mists.push(m)}
 
 /* 对面人行道：树、红灯笼路灯、长椅 */
+/* 宝塔尖顶：四边往里弯，屋檐往外翘 */
+const PAGODA={};function pagodaGeo(r,h){const k=r+'_'+h;if(PAGODA[k])return PAGODA[k];const g=new THREE.ConeGeometry(r,h,4,6),p=g.attributes.position;
+ for(let i=0;i<p.count;i++){const y=p.getY(i),t=(y+h/2)/h;if(t>.999)continue;const f=Math.pow(1-t,.6)*(1+.06*Math.max(0,.15-t)/.15);p.setX(i,p.getX(i)*f);p.setZ(i,p.getZ(i)*f)}
+ g.computeVertexNormals();return PAGODA[k]=g}
 function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);cyl(.12*s,.16*s,1*s,'#5a3f2a',0,.5*s,0,g,6);
  ball(.75*s,'#2d6b3e',0,1.45*s,0,g,6);ball(.55*s,'#3a7d4a',.25*s,1.95*s,.1,g,6);return g}
-[-19,-11.4,-3.6,4.2,12,19.6].forEach((x,i)=>tree(x,8.9,i%2?1.1:.95));
+const nearTrees=[-19,-11.4,-3.6,4.2,12,19.6].map((x,i)=>{const g=tree(x,8.9,i%2?1.1:.95);const ms=[];g.traverse(o=>{if(o.isMesh){o.material=o.material.clone();o.material.transparent=true;ms.push(o.material)}});return {x,g,ms}});
 const LAMPS=[-15.2,-7.6,0,7.6,15.2];
 const lampPosts=[];LAMPS.forEach(x=>{const pm=new THREE.MeshStandardMaterial({color:'#2a2f3a',roughness:.6,transparent:true,opacity:1});const p=cyl(.06,.08,3.4,pm,x,1.7,8.4);const arm=box(.6,.07,.07,pm,x,3.35,8.3);
  const lm=new THREE.MeshStandardMaterial({color:'#ff3b3b',emissive:'#ff3b3b',emissiveIntensity:.8,transparent:true,opacity:1});const bm2=glow('#ffd37a',1);bm2.transparent=true;
@@ -423,7 +427,54 @@ function applyDecos(g,s){const d=new Set(s.decos||[]);if(!d.size||s.empty)return
   const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(gp,3));const glm=new THREE.PointsMaterial({size:.45,map:GLOWTEX,color:'#ff4fd8',transparent:true,opacity:.45,blending:THREE.AdditiveBlending,depthWrite:false,fog:false});g.add(new THREE.Points(gg,glm));
   neons.push({m:{material:nm}});neons.push({m:{material:{set emissiveIntensity(v){glm.opacity=.25+v*.2}}},k:1})}
  if(d.has('star')){const sh=new THREE.Shape();for(let k=0;k<10;k++){const r=k%2?.14:.32,a=k/10*Math.PI*2+Math.PI/2;k?sh.lineTo(Math.cos(a)*r,Math.sin(a)*r):sh.moveTo(Math.cos(a)*r,Math.sin(a)*r)}
-  const st=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.08,bevelEnabled:false}),new THREE.MeshStandardMaterial({color:'#ffd23f',emissive:'#ffb800',emissiveIntensity:.7}));st.position.set(0,4.05,-.19);g.add(st);spin.push(st)}}
+  const st=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.08,bevelEnabled:false}),new THREE.MeshStandardMaterial({color:'#ffd23f',emissive:'#ffb800',emissiveIntensity:.7}));st.position.set(0,4.35,-.19);g.add(st);spin.push(st)}}
+
+/* ===== 街景：白色格子拱门、挂串灯的大白帐篷、后面高原风格楼房、棕榈树 ===== */
+let townG=null;
+const LATTICE=(()=>{const t=canvasTex(256,256,(g,w,h)=>{g.clearRect(0,0,w,h);g.strokeStyle='#ffffff';g.lineWidth=9;for(let i=-w;i<w*2;i+=48){g.beginPath();g.moveTo(i,0);g.lineTo(i+h,h);g.stroke();g.beginPath();g.moveTo(i,h);g.lineTo(i+h,0);g.stroke()}g.lineWidth=22;g.strokeRect(0,0,w,h)});t.wrapS=t.wrapT=THREE.RepeatWrapping;return t})();
+const latMat=(rx,ry)=>{const t=LATTICE.clone();t.needsUpdate=true;t.repeat.set(rx,ry);return new THREE.MeshStandardMaterial({map:t,color:'#f3ece0',alphaTest:.5,side:THREE.DoubleSide,roughness:.8})};
+function lightLine(pts,arr,col,step=.32){for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],n=Math.max(1,Math.round(a.distanceTo(b)/step));for(let k=0;k<n;k++){const v=a.clone().lerp(b,k/n);arr.push(v.x,v.y,v.z)}}}
+function bulbsOf(arr,c,sz,par){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));
+ const mk=(z,o)=>par.add(new THREE.Points(g,nl(new THREE.PointsMaterial({size:z,map:GLOWTEX,color:c,transparent:true,opacity:o,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}),'opacity',o)));mk(sz*3.2,.45);mk(sz,1)}
+function palm(x,z,s,par){const g=new THREE.Group();g.position.set(x,0,z);par.add(g);let y=0,px=0;const tm=mat('#8a6a4a');
+ for(let i=0;i<5;i++){const c=cyl(.13*s-i*.012,.16*s-i*.012,.9*s,tm,px,y+.45*s,0,g,7);c.rotation.z=-.06;y+=.88*s;px+=.05*s}
+ const fm=mat('#3f8f4a');for(let k=0;k<8;k++){const f=new THREE.Mesh(new THREE.ConeGeometry(.22*s,1.9*s,3),fm);f.geometry.translate(0,.95*s,0);f.scale.z=.25;f.position.set(px,y,0);f.rotation.set(0,k/8*Math.PI*2,1.25+(k%2)*.25,'YXZ');f.castShadow=true;g.add(f)}return g}
+const TUDOR=(()=>{const W2=512,H2=512;const wall=canvasTex(W2,H2,(g,w,h)=>{g.fillStyle='#f1ede4';g.fillRect(0,0,w,h);g.fillStyle='#3b3633';
+  [0,170,340,500].forEach(y=>g.fillRect(0,y,w,12));for(let x=0;x<=w;x+=128)g.fillRect(x-6,0,12,h);
+  for(let c=0;c<4;c++)for(let r=0;r<3;r++){const x=c*128+34,y=r*170+44;g.fillStyle='#2b2f3a';g.fillRect(x,y,60,86);g.fillStyle='#3b3633';g.fillRect(x+27,y,6,86);g.fillRect(x,y+40,60,6)}
+  g.strokeStyle='#3b3633';g.lineWidth=10;for(let c=0;c<4;c++){g.beginPath();g.moveTo(c*128,340);g.lineTo(c*128+64,500);g.lineTo(c*128+128,340);g.stroke()}});
+ const lit=canvasTex(W2,H2,(g,w,h)=>{g.fillStyle='#000';g.fillRect(0,0,w,h);for(let c=0;c<4;c++)for(let r=0;r<3;r++){if(((c*7+r*3)%5)===1)continue;const x=c*128+34,y=r*170+44;g.fillStyle=((c+r)%3)?'#ffcf7a':'#ffe7b0';g.fillRect(x+3,y+3,54,80)}});
+ return {wall,lit}})();
+function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;const bp=[],warmC='#ffb347';
+ // 1. 入口拱门（街头）：白色格子 A 字屋顶，外面一圈暖色小灯，中间椭圆招牌
+ const AX=XMIN-.6,z0=-.35,z1=8.45,zc=(z0+z1)/2,ph=3.3,ah=6.0,dep=1.2;
+ [z0,z1].forEach(z=>{[-1,1].forEach(k=>{const p=new THREE.Mesh(new THREE.PlaneGeometry(dep,ph),latMat(1.2,3.4));p.position.set(AX,ph/2,z+k*.3);g.add(p)});
+  const pp=new THREE.Mesh(new THREE.PlaneGeometry(.6,ph),latMat(.6,3.4));pp.rotation.y=Math.PI/2;[-1,1].forEach(k=>{const q=pp.clone();q.position.set(AX+k*dep/2,ph/2,z);g.add(q)});
+  [-1,1].forEach(kx=>[-1,1].forEach(kz=>box(.09,ph,.09,'#f3ece0',AX+kx*dep/2,ph/2,z+kz*.3,g)))});
+ const sl=Math.hypot(zc-z0,ah-ph);[-1,1].forEach(k=>{const r=new THREE.Mesh(new THREE.PlaneGeometry(sl,dep),latMat(sl/1.1,1.1));r.rotation.order='YXZ';r.rotation.y=Math.PI/2;r.rotation.x=0;r.rotation.z=0;
+  const piv=new THREE.Group();piv.position.set(AX,(ph+ah)/2,(zc+(k<0?z0:z1))/2);piv.rotation.x=k*Math.atan2(ah-ph,zc-z0);r.rotation.set(-Math.PI/2,0,Math.PI/2);piv.add(r);g.add(piv)});
+ const V=(x,y,z)=>new THREE.Vector3(x,y,z);[-1,1].forEach(kx=>{const x=AX+kx*dep/2+kx*.02;lightLine([V(x,0,z0),V(x,ph,z0),V(x,ah,zc),V(x,ph,z1),V(x,0,z1)],bp)});
+ const ov=new THREE.Mesh(new THREE.CircleGeometry(1,40),new THREE.MeshStandardMaterial({map:canvasTex(512,256,(c,w,h)=>{c.fillStyle='#fffdf6';c.beginPath();c.ellipse(w/2,h/2,w/2-4,h/2-4,0,0,7);c.fill();c.strokeStyle='#bfe6ff';c.lineWidth=10;c.stroke();
+   c.textAlign='center';c.textBaseline='middle';c.font='34px "Noto Sans SC",sans-serif';c.fillStyle='#7a6a5a';c.fillText('CAMERON HIGHLANDS',w/2,h*.28);c.font='92px "ZCOOL KuaiLe","Noto Sans SC",sans-serif';const gr=c.createLinearGradient(80,0,w-80,0);['#e2384d','#b5487a','#7a4fc0','#1d5fa8','#1fa855'].forEach((cc,i)=>gr.addColorStop(i/4,cc));c.fillStyle=gr;c.fillText('金马伦小街',w/2,h*.58);c.font='30px "Noto Sans SC",sans-serif';c.fillStyle='#7a6a5a';c.fillText('夜 市 · 市 集',w/2,h*.83)}),transparent:true,emissive:'#ffffff',emissiveIntensity:.5}));
+ ov.material.emissiveMap=ov.material.map;nl(ov.material,'emissiveIntensity',.6);ov.scale.set(1.9,.95,1);ov.rotation.y=Math.PI/2;ov.position.set(AX+dep/2+.08,ph+.95,zc);g.add(ov);halo('#cfeeff',3.4,AX+dep/2+.3,ph+.95,zc,g,.35);
+ // 2. 大白帐篷：中间一根柱子，一圈串灯从顶上散下来
+ const MX=SHOPX[Math.max(0,N-2)]+1.2,MZ=-11.2,MR=3.8;const tm=nl(new THREE.MeshStandardMaterial({color:'#f6f2ea',emissive:'#ffb25a',emissiveIntensity:.28,roughness:.9,flatShading:true}),'emissiveIntensity',.28);
+ const skirt=new THREE.Mesh(new THREE.CylinderGeometry(MR,MR,1.7,16,1,true),tm);skirt.position.set(MX,.85,MZ);g.add(skirt);
+ const roof=new THREE.Mesh(new THREE.ConeGeometry(MR+.25,2.6,16),tm);roof.position.set(MX,1.7+1.3,MZ);roof.castShadow=true;g.add(roof);
+ const ttop=4.3+1.6;cyl(.08,.1,1.8,'#d8d2c6',MX,4.3+.9,MZ,g,6);
+ for(let i=0;i<20;i++){const a=i/20*Math.PI*2,ex=MX+Math.cos(a)*(MR+2.2),ez=MZ+Math.sin(a)*(MR+2.2);const pts=[];for(let k=0;k<=8;k++){const t=k/8;pts.push(V(MX+(ex-MX)*t,ttop-(ttop-2.3)*t-Math.sin(t*Math.PI)*.45,MZ+(ez-MZ)*t))}lightLine(pts,bp,0,.36)}
+ [0,1,2,3,4,5].forEach(i=>{const a=i/6*Math.PI*2+.3;cyl(.05,.05,2.3,'#d8d2c6',MX+Math.cos(a)*(MR+2.2),1.15,MZ+Math.sin(a)*(MR+2.2),g,6)});
+ pool('#ffc27a',MR*2.6,MR*2.6,MX,MZ,g,.35);
+ // 3. 后面的高原风格楼房：深灰屋顶、白墙木条，晚上窗户亮灯
+ const lm=nl(new THREE.MeshStandardMaterial({map:TUDOR.wall,emissive:'#ffffff',emissiveMap:TUDOR.lit,emissiveIntensity:.9,roughness:.9}),'emissiveIntensity',.9);const rm=new THREE.MeshStandardMaterial({color:'#3a3d44',roughness:.8,flatShading:true});
+ for(let x=XMIN-12,i=0;x<XMAX+12;i++){const bw=6+(i%3)*1.4,bh=5+(i%2)*1.6+((i*5)%3)*.5,bd=5,cx=x+bw/2,cz=-17.5-(i%2)*1.2;
+  const b=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),[rm,rm,rm,rm,lm,lm]);b.position.set(cx,bh/2,cz);b.receiveShadow=true;g.add(b);
+  const sh=new THREE.Shape();sh.moveTo(-bd/2-.35,0);sh.lineTo(bd/2+.35,0);sh.lineTo(0,2.2+(i%3)*.3);sh.closePath();const rf=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:bw+.5,bevelEnabled:false}),rm);rf.rotation.y=Math.PI/2;rf.position.set(cx-bw/2-.25,bh,cz);g.add(rf);
+  if(i%2===0){const gb=new THREE.Mesh(new THREE.ConeGeometry(1.6,1.9,3),rm);gb.position.set(cx-bw/4,bh+.6,cz+bd/2-.2);gb.rotation.y=Math.PI/6;g.add(gb)}
+  x+=bw+.4}
+ // 4. 棕榈树
+ [[XMIN-2.2,9.3,1],[MX-MR-2.6,-6.8,1.15],[MX+MR+2.4,-7.4,1.05]].forEach(([x,z,sc])=>palm(x,z,sc,g));
+ bulbsOf(bp,warmC,.13,g)}
 
 /* ===== 3D 模型（GLB，Blender 做的也可以）=====
  在 MODELS 登记模型档，打开小街时才在背景下载；下载失败或没登记，就继续用现在的造型。
@@ -432,7 +483,7 @@ function applyDecos(g,s){const d=new Set(s.decos||[]);if(!d.size||s.empty)return
 const MODELS={};const GLB={};
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
 async function loadModels(){const keys=Object.keys(MODELS);if(!keys.length)return 0;
- try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226d');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226d')}catch(_){return 0}
+ try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226e');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226e')}catch(_){return 0}
  const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
  await Promise.all(keys.map(k=>new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});GLB[k]=g.scene;done()},undefined,()=>done())}catch(_){done()}})));
  const n=Object.keys(GLB).length;if(n){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
@@ -467,8 +518,8 @@ function buildShop(s,i){
  // 柱子
  [[-1,-1.18],[1,-1.18],[-1,.8],[1,.8]].forEach(([sx,z])=>cyl(.045,.045,2.85,'#3b3f4a',sx*(W/2-.04),1.42,z,g,6));
  // 帐篷顶
- const tent=new THREE.Mesh(new THREE.ConeGeometry(W/Math.SQRT2+.08,.95,4,1),new THREE.MeshStandardMaterial({map:tentTex(s.aw[0]),roughness:.8,flatShading:true}));
- tent.rotation.y=Math.PI/4;tent.scale.z=2.2/W;tent.position.set(0,2.85+.47,-.19);tent.castShadow=true;g.add(tent);
+ const tent=new THREE.Mesh(pagodaGeo(W/Math.SQRT2+.08,1.25),new THREE.MeshStandardMaterial({map:tentTex(s.aw[0]),roughness:.8,flatShading:true}));
+ tent.rotation.y=Math.PI/4;tent.scale.z=2.2/W;tent.position.set(0,2.85+.62,-.19);tent.castShadow=true;g.add(tent);
  const val=new THREE.Mesh(new THREE.BoxGeometry(W+.12,.26,.05),new THREE.MeshStandardMaterial({map:stripeTex(s.aw[0],s.aw[1])}));val.position.set(0,2.75,.92);g.add(val);
  const scl=new THREE.Mesh(new THREE.PlaneGeometry(W+.12,.16),new THREE.MeshStandardMaterial({map:scallopTex(s.aw[0],s.aw[1]),alphaTest:.5,side:THREE.DoubleSide}));scl.position.set(0,2.54,.946);g.add(scl);
  // 招牌
@@ -721,6 +772,7 @@ function tick(now){const raw=(now-last)/1000,dt=Math.min(.05,raw);last=now;
  cam.position.x+=(cx-cam.position.x)*Math.min(1,dt*4);cam.position.y=7.2*k;cam.position.z+=((P.pos.z+8.6*k)-cam.position.z)*Math.min(1,dt*3);
  cam.lookAt(cam.position.x,1.2,cam.position.z-8.6*k-.6);
  dayTick(dt);
+ nearTrees.forEach(T=>{const f=Math.min(1,Math.max(.12,(Math.abs(T.x-cam.position.x)-.9)/1.8));T.ms.forEach(m=>m.opacity=f);T.g.children.forEach(o=>o.castShadow=f>.9)});
  lampPosts.forEach(L=>{const f=Math.min(1,Math.max(.08,(Math.abs(L.x-cam.position.x)-.6)/1.6));L.ms.forEach(m=>m.opacity=f);L.hs.forEach((h,j)=>h.material.opacity=(j?.55:.75)*f*DN.g);L.objs.forEach(o=>o.castShadow=f>.9)});
  sun.position.set(P.pos.x-8,16,12);sun.target.position.set(P.pos.x,0,2);
  {const cx2=cam.position.x;const near3=SHOPX.map((x,i)=>[Math.abs(x-cx2),i]).filter(a=>!SHOPS[a[1]].empty).sort((a,b)=>a[0]-b[0]).slice(0,3);warm.forEach((l,j)=>{const a=near3[j];if(a){l.position.x=SHOPX[a[1]];l.intensity=(1.5+Math.sin(now/400+j*2)*.08)*(.15+.85*DN.n)}else l.intensity=0})}
@@ -913,8 +965,8 @@ function dbWarn(on){let el=$('dbWarn');if(!on){if(el)el.remove();return}if(!el){
 let dbRetry=null;function dbFailed(){if(!CFG.url||!CFG.key)return;dbWarn(true);clearTimeout(dbRetry);dbRetry=setTimeout(async()=>{const d=await loadDb();if(d){subscribe();if(!modalOpen){dbWarn(false);lastJson=JSON.stringify(d)+JSON.stringify(FESTCFG);SHOPS=d;clearWorld();buildWorld()}else{pendingRefresh=true}}else dbFailed()},6000)}
 function clearWorld(){if(festG){scene.remove(festG);festG=null}festMeshes.length=0;festBooths.length=0;coins.length=0;neons.length=0;chest=null;stallGroups.forEach(g=>scene.remove(g));stallGroups.length=0;shopMeshes.length=0;farmMeshes.length=0;banners.length=0;FARM=null;doors.length=0;spin.length=0;steam.length=0;
  keepers.forEach(o=>{scene.remove(o.k.g);if(o.bub)o.bub.remove()});keepers.length=0;
- if(strandG)scene.remove(strandG);if(farmG)scene.remove(farmG);if(farmer){scene.remove(farmer.f.g);farmer.bub.remove()}farmer=null;farmG=null}
-function buildWorld(){layout();SHOPS.forEach(buildShop);buildFarm();buildFest();buildStrands();placeProps();clampPos(P.pos)}
+ if(strandG)scene.remove(strandG);if(townG){scene.remove(townG);townG=null}if(farmG)scene.remove(farmG);if(farmer){scene.remove(farmer.f.g);farmer.bub.remove()}farmer=null;farmG=null}
+function buildWorld(){layout();SHOPS.forEach(buildShop);buildFarm();buildFest();buildStrands();buildTown();placeProps();clampPos(P.pos)}
 async function refresh(){if(modalOpen){pendingRefresh=true;return}const d=await loadDb();if(!d)return;dbWarn(false);const j=JSON.stringify(d)+JSON.stringify(FESTCFG);if(j===lastJson)return;lastJson=j;SHOPS=d;clearWorld();buildWorld()}
 function subscribe(){if(!sb||window.__subd)return;window.__subd=1;sb.channel('street').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rt);rt=setTimeout(refresh,900)}).subscribe()}
 
