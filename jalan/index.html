@@ -144,7 +144,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226h"></script>
+<script src="config.js?v=20261226i"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -481,7 +481,7 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
 const STALL_STYLES=['puffy','scallop','stripe','canvas'];
-const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},chibi:{url:'models/chibi.glb?v=1',player:true,toon:true}};const GLB={};
+const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=3',player:true,toon:true,rigid:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
@@ -489,9 +489,10 @@ function toonify(root){const list=[];root.traverse(o=>{if(o.isMesh)list.push(o)}
  if(m.map)m.map.encoding=THREE.LinearEncoding;o.material=new THREE.MeshToonMaterial({color:c,map:m.map||null,gradientMap:TOONGRAD,vertexColors:!!m.vertexColors});
  const ol=new THREE.Mesh(o.geometry,OUTLINE);ol.castShadow=false;ol.receiveShadow=false;o.add(ol)})}
 /* 自己的人物换成模型：旧的方块人物藏起来，手脚换成模型的手脚，走路动画照用 */
-function applyPlayerModel(){if(!GLB.chibi||P.model)return;const m=glbClone('chibi');if(!m)return;const need=['LegL','LegR','ArmL','ArmR'].map(n=>m.getObjectByName(n));if(need.some(x=>!x))return;
+function applyPlayerModel(){const k=Object.keys(MODELS).find(k=>MODELS[k].player&&GLB[k]);if(!k||P.model)return;const m=glbClone(k);if(!m)return;const rigid=!!MODELS[k].rigid;
+ const need=rigid?null:['LegL','LegR','ArmL','ArmR'].map(n=>m.getObjectByName(n));if(need&&need.some(x=>!x))return;
  m.traverse(o=>{if(o.isMesh)o.receiveShadow=false});const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);P.g.children.forEach(c=>c.visible=false);P.g.add(w);P.g.children.splice(P.g.children.indexOf(w),1);P.g.children.unshift(w);
- P.model=w;P.L=need[0];P.R=need[1];P.LA=need[2];P.RA=need[3]}
+ P.model=w;P.rigid=rigid;if(need){P.L=need[0];P.R=need[1];P.LA=need[2];P.RA=need[3]}}
 /* 每个摊位一种样式：开发者后台可以指定，没指定就按摊位号轮流 */
 const stallStyle=s=>STALL_STYLES.includes(s.model)?s.model:STALL_STYLES[(+s.no||0)%STALL_STYLES.length];
 const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式的模型档做好了，还没放上去 */
@@ -499,7 +500,7 @@ function stallModel(s){if(!s.model&&!MODEL_STALLS.includes(+s.no))return null;co
  const pr=m.getObjectByName('Props'),bu=m.getObjectByName('Bunting');if(pr)pr.visible=!s.empty;if(bu)bu.visible=d.has('flag')&&!s.empty;m.userData.hasBunting=!!bu;return m}
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
 async function loadModels(){const keys=Object.keys(MODELS);if(!keys.length)return 0;
- try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226h');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226h')}catch(_){return 0}
+ try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226i');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226i')}catch(_){return 0}
  const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
  await Promise.all(keys.map(k=>new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon)toonify(g.scene);GLB[k]=g.scene;done()},undefined,()=>done())}catch(_){done()}})));
  const n=Object.keys(GLB).length;applyPlayerModel();if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
@@ -630,7 +631,7 @@ function makeChar(c){const g=new THREE.Group();scene.add(g);
  return {g,L,R:Rg,LA,RA,t:0}}
 function animate(ch,speed,dt){ch.t+=dt*(speed>0.05?9:0);const a=speed>0.05?Math.sin(ch.t)*.6:0;
  ch.L.rotation.x+= (a-ch.L.rotation.x)*.3;ch.R.rotation.x+=(-a-ch.R.rotation.x)*.3;ch.LA.rotation.x+=(-a*.8-ch.LA.rotation.x)*.3;ch.RA.rotation.x+=(a*.8-ch.RA.rotation.x)*.3;
- ch.g.children[0].position.y=.92+Math.abs(Math.sin(ch.t))*(speed>0.05?.05:0)}
+ ch.g.children[0].position.y=.92+Math.abs(Math.sin(ch.t))*(speed>0.05?.05:0);if(ch.rigid){const w=ch.g.children[0];w.rotation.z+=((speed>0.05?Math.sin(ch.t)*.07:0)-w.rotation.z)*.25;w.rotation.x+=((speed>0.05?.05:0)-w.rotation.x)*.2}}
 
 const P=makeChar({shirt:'#ffc94a',pants:'#2f4858',skin:'#f0c39b',hair:'#2a1d14',cap:'#e2384d'});
 P.pos=P.g.position;P.vel=new THREE.Vector3();P.target=null;P.pending=-1;
