@@ -161,7 +161,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226m"></script>
+<script src="config.js?v=20261226n"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -498,7 +498,7 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
 const STALL_STYLES=['puffy','scallop','stripe','canvas'];
-const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=4',player:'girl',toon:true,rigid:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true}};const GLB={};
+const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=4',player:'girl',toon:true,rigid:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true},dog:{url:'models/dog.glb?v=1',pet:true,toon:true,skinned:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
@@ -506,23 +506,25 @@ function toonify(root){const list=[];root.traverse(o=>{if(o.isMesh)list.push(o)}
  if(m.map)m.map.encoding=THREE.LinearEncoding;o.material=new THREE.MeshToonMaterial({color:c,map:m.map||null,gradientMap:TOONGRAD,vertexColors:!!m.vertexColors,skinning:!!o.isSkinnedMesh});
  let ol;if(o.isSkinnedMesh){const om=OUTLINE.clone();om.skinning=true;om.onBeforeCompile=OUTLINE.onBeforeCompile;ol=new THREE.SkinnedMesh(o.geometry,om);ol.bind(o.skeleton,o.bindMatrix);ol.frustumCulled=false;o.frustumCulled=false}else ol=new THREE.Mesh(o.geometry,OUTLINE);ol.castShadow=false;ol.receiveShadow=false;o.add(ol)})}
 /* 人物：做一个人物的模型（自己和街上其他人都用这个） */
-const CHARS={girl:{name:'女孩和小狗',img:'img/char_girl.png?v=1',petName:'小狗'},alex:{name:'Alex',img:'img/char_alex.png?v=1',petName:'小狗'}};
+const CHARS={girl:{name:'女孩和小狗',img:'img/char_girl.png?v=1',petName:'小狗'},alex:{name:'眼镜男生',img:'img/char_alex.png?v=1',petName:'小狗'}};
 const playerKey=ch=>Object.keys(MODELS).find(k=>MODELS[k].player===ch);
 function charInstance(ch,pet){const k=playerKey(ch),src=k&&GLB[k];if(!src)return null;const sk=!!MODELS[k].skinned;
  const m=sk?(THREE.SkeletonUtils?THREE.SkeletonUtils.clone(src):null):src.clone(true);if(!m)return null;if(MODELS[k].toon)toonify(m);
- const dog=m.getObjectByName('Dog'),lea=m.getObjectByName('Leash');if(dog)dog.visible=!!pet;if(lea)lea.visible=!!pet;
+ const dog=m.getObjectByName('Dog'),lea=m.getObjectByName('Leash');if(dog)dog.visible=!!pet&&!GLB.dog;if(lea)lea.visible=!!pet;
  const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);
- if(pet&&!dog&&GLB.girl){const d0=GLB.girl.getObjectByName('Dog');if(d0){const d=d0.clone(true);toonify(d);const h=new THREE.Group();h.position.set(.32,-.92,.05);h.add(d);w.add(h);w.userData.dog=h}}
+ let pa=null;if(pet&&GLB.dog&&THREE.SkeletonUtils){const d=THREE.SkeletonUtils.clone(GLB.dog);toonify(d);const h=new THREE.Group();if(!dog)h.position.set(.32,0,.05);h.position.y=-.92;h.add(d);w.add(h);
+  const mx=new THREE.AnimationMixer(d),cl=GLBA.dog||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};pa={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(pa.idle){pa.idle.play();pa.cur=pa.idle}}
  w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false}});
  let anim=null;if(sk){const mx=new THREE.AnimationMixer(m),cl=GLBA[k]||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};anim={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(anim.idle){anim.idle.play();anim.cur=anim.idle}}
- return {w,anim,rigid:!!MODELS[k].rigid}}
+ return {w,anim,pa,rigid:!!MODELS[k].rigid}}
 /* 自己的人物换成模型：旧的方块人物藏起来，走路动画照用 */
 function applyPlayerModel(){const k=playerKey(CHAR);if(!k||!GLB[k])return;const inst=charInstance(CHAR,PET);if(!inst)return;
  if(P.model)P.g.remove(P.model);P.g.children.forEach(c=>c.visible=false);P.g.add(inst.w);P.g.children.splice(P.g.children.indexOf(inst.w),1);P.g.children.unshift(inst.w);
- P.model=inst.w;P.rigid=inst.rigid;P.anim=inst.anim;P.charKey=CHAR+(PET?'+':'')}
+ P.model=inst.w;P.rigid=inst.rigid;P.anim=inst.anim;P.pa=inst.pa;P.charKey=CHAR+(PET?'+':'')}
 async function setPlayer(ch,pet){if(!CHARS[ch])ch='girl';CHAR=ch;PET=!!pet;if(P.model&&P.charKey===CHAR+(PET?'+':''))return;
- await ensureModel(playerKey(ch));if(PET&&ch!=='girl')await ensureModel('girl');applyPlayerModel()}
-function playerAnim(sp,dt){const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
+ await Promise.all([ensureModel(playerKey(ch)),PET?ensureModel('dog'):null]);applyPlayerModel()}
+function petAnim(A,sp,dt){if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.7,sp/3.4)*1.1;A.mx.update(dt)}
+function playerAnim(sp,dt){petAnim(P.pa,sp,dt);const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
 /* 每个摊位一种样式：开发者后台可以指定，没指定就按摊位号轮流 */
 const stallStyle=s=>STALL_STYLES.includes(s.model)?s.model:STALL_STYLES[(+s.no||0)%STALL_STYLES.length];
 const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式的模型档做好了，还没放上去 */
@@ -532,11 +534,11 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：网址 ?char=alex 优先；登入的顾客用自己选的；没登入用开发者后台的设定；再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226m');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226m');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226m')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226n');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226n');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226n')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
-  return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
-async function loadModels(){const keys=Object.keys(MODELS).filter(k=>!MODELS[k].player);await Promise.all(keys.map(ensureModel));
+  return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
+async function loadModels(){const keys=Object.keys(MODELS).filter(k=>!MODELS[k].player&&!MODELS[k].pet);await Promise.all(keys.map(ensureModel));
  await setPlayer(CHAR,PET);const n=Object.keys(GLB).length;if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
 function glbClone(k){const m=GLB[k];if(!m)return null;const o=MODELS[k]||{},c=m.clone(true);if(o.scale)c.scale.setScalar(o.scale);if(o.y)c.position.y=o.y;if(o.ry)c.rotation.y=o.ry;return c}
 const glbProps=[];function placeProps(){glbProps.forEach(o=>scene.remove(o));glbProps.length=0;Object.keys(MODELS).forEach(k=>{const at=MODELS[k].at;if(!at)return;const c=glbClone(k);if(!c)return;c.position.set(at[0],at[1]+(MODELS[k].y||0),at[2]);scene.add(c);glbProps.push(c)})}
@@ -1109,7 +1111,7 @@ function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;const 
  const ch=CHARS[d.c]?d.c:'girl',pet=!!d.pet,name=String(d.n||'').slice(0,12)||'逛街的人',key=ch+(pet?'+':'')+name;
  let p=LIVE.peers.get(d.id);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,tx:x,tz:z,tr:r,t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(d.id,p)}
  p.tx=x;p.tz=z;p.tr=r;p.t=performance.now();
- if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet&&ch!=='girl'?ensureModel('girl'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(d.id))return;p.g.clear();const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
+ if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(d.id))return;p.g.clear();const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
 function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);LIVE.peers.delete(id)}
 function liveTick(now,dt,sp){if(!LIVE.ch)return;
  if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.04||Math.abs(r-LIVE.lr)>.1;
@@ -1117,7 +1119,7 @@ function liveTick(now,dt,sp){if(!LIVE.ch)return;
  LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,dx=p.tx-g.position.x,dz=p.tz-g.position.z,d=Math.hypot(dx,dz);
   const k=Math.min(1,dt*6);if(d>6){g.position.x=p.tx;g.position.z=p.tz}else{g.position.x+=dx*k;g.position.z+=dz*k}
   g.position.y+=(heightAt(g.position.x,g.position.z)-g.position.y)*Math.min(1,dt*10);let df=p.tr-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*8);
-  const s=d>.05?Math.min(3.4,d*6):0;p.sp+=(s-p.sp)*Math.min(1,dt*5);const I=p.inst;if(!I)return;
+  const s=d>.05?Math.min(3.4,d*6):0;p.sp+=(s-p.sp)*Math.min(1,dt*5);const I=p.inst;if(!I)return;petAnim(I.pa,p.sp>.3?p.sp:0,dt);
   if(I.anim){const A=I.anim,want=p.sp>.3?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt)}
   else{p.ph+=dt*(p.sp>.3?9:0);const w=I.w,mvg=p.sp>.3;w.position.y=.92+Math.abs(Math.sin(p.ph))*(mvg?.05:0);w.rotation.z+=((mvg?Math.sin(p.ph)*.07:0)-w.rotation.z)*.25;w.rotation.x+=((mvg?.05:0)-w.rotation.x)*.2}})}
 
