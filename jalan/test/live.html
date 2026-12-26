@@ -1,0 +1,14 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>街上的人 测试</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;padding:16px}li{margin:4px 0}</style></head><body>
+<h3>街上的人（测试频道）</h3><p id="me"></p><p id="st">连接中…</p><ul id="ls"></ul>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script><script src="../config.js"></script>
+<script>
+var Q=new URLSearchParams(location.search),name=Q.get('name')||'测试',id=Math.random().toString(36).slice(2,8),seen={};
+document.getElementById('me').textContent='我是：'+name;
+var sb=supabase.createClient(JALAN.url,JALAN.key,{auth:{persistSession:false}});
+var ch=sb.channel('street-live-test',{config:{broadcast:{self:false}}});
+function draw(){var now=Date.now();document.getElementById('ls').innerHTML=Object.keys(seen).filter(function(k){return now-seen[k].t<12000}).map(function(k){var p=seen[k];return '<li>看到 '+p.n+'（'+p.c+'）在 x='+p.x+'，'+Math.round((now-p.t)/1000)+' 秒前</li>'}).join('')||'<li>还没看到别人</li>'}
+ch.on('broadcast',{event:'p'},function(m){var p=m.payload;if(!p||p.id===id)return;p.t=Date.now();seen[p.id]=p;draw()}).subscribe(function(s){document.getElementById('st').textContent='连接状态：'+s;
+ if(s==='SUBSCRIBED'){var x=0;setInterval(function(){x=(x+1)%20;ch.send({type:'broadcast',event:'p',payload:{id:id,x:x,z:2,r:0,c:Q.get('c')||'girl',pet:true,n:name}})},500)}});
+setInterval(draw,1000);
+</script></body></html>
