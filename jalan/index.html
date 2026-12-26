@@ -127,7 +127,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 .chargrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .charc{border:2px solid var(--line);background:var(--soft);border-radius:18px;padding:10px 8px 12px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--ink);font:inherit}
 .charc img{width:100%;aspect-ratio:3/4;object-fit:contain}.charc.on{border-color:#3b3f8f;box-shadow:0 0 0 3px rgba(59,63,143,.25)}
-.petrow{display:flex;align-items:center;gap:10px;margin:14px 2px 0;font-size:16px}.petrow input{width:22px;height:22px}
+.pethd{margin:16px 2px 8px;font-size:15px;color:var(--mute)}.petgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.petc{border:2px solid var(--line);background:var(--soft);border-radius:16px;padding:8px;display:flex;align-items:center;gap:8px;color:var(--ink);font:inherit;font-size:16px;min-height:64px}.petc img,.petc .nop{width:48px;height:48px;object-fit:contain;flex:none}.petc .nop{display:grid;place-items:center;font-size:24px;color:var(--mute);border-radius:12px;background:var(--bg,rgba(0,0,0,.04))}.petc.on{border-color:#3b3f8f;box-shadow:0 0 0 3px rgba(59,63,143,.25)}.seg{display:grid;grid-template-columns:1fr 1fr;gap:0;border:2px solid var(--line);border-radius:14px;overflow:hidden}.seg button{border:0;background:var(--soft);color:var(--ink);font:inherit;font-size:16px;padding:12px 6px}.seg button.on{background:#3b3f8f;color:#fff}
 .mecard{background:var(--soft);border-radius:16px;padding:12px 14px;margin-bottom:12px}
 .mehd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.mehd b{font-size:16px}.mehd small{color:var(--mute)}
 .lnk{border:0;background:none;color:#3b3f8f;font:inherit;font-weight:700;padding:6px 0;min-height:36px}
@@ -161,9 +161,9 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226v"></script>
+<script src="config.js?v=20261226w"></script>
 <script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226v';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261226w';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 </script>
@@ -503,7 +503,7 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
 const STALL_STYLES=['puffy','scallop','stripe','canvas'];
-const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=4',player:'girl',toon:true,rigid:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true},dog:{url:'models/dog.glb?v=1',pet:true,toon:true,skinned:true}};const GLB={};
+const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=5',player:'girl',toon:true,skinned:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true},dog:{url:'models/dog.glb?v=2',pet:true,toon:true,skinned:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
@@ -511,40 +511,92 @@ function toonify(root){const list=[];root.traverse(o=>{if(o.isMesh)list.push(o)}
  if(m.map)m.map.encoding=THREE.LinearEncoding;o.material=new THREE.MeshToonMaterial({color:c,map:m.map||null,gradientMap:TOONGRAD,vertexColors:!!m.vertexColors,skinning:!!o.isSkinnedMesh});
  let ol;if(o.isSkinnedMesh){const om=OUTLINE.clone();om.skinning=true;om.onBeforeCompile=OUTLINE.onBeforeCompile;ol=new THREE.SkinnedMesh(o.geometry,om);ol.bind(o.skeleton,o.bindMatrix);ol.frustumCulled=false;o.frustumCulled=false}else ol=new THREE.Mesh(o.geometry,OUTLINE);ol.castShadow=false;ol.receiveShadow=false;o.add(ol)})}
 /* 人物：做一个人物的模型（自己和街上其他人都用这个） */
-const CHARS={girl:{name:'女孩和小狗',img:'img/char_girl.png?v=1',petName:'小狗'},alex:{name:'眼镜男生',img:'img/char_alex.png?v=1',petName:'小狗'}};
+const CHARS={girl:{name:'女孩',img:'img/char_girl.png?v=2',petName:'柯基'},alex:{name:'眼镜男生',img:'img/char_alex.png?v=1',petName:'柯基'}};
 const playerKey=ch=>Object.keys(MODELS).find(k=>MODELS[k].player===ch);
-function charInstance(ch,pet){const k=playerKey(ch),src=k&&GLB[k];if(!src)return null;const sk=!!MODELS[k].skinned;
+function charInstance(ch,pet,leash){const k=playerKey(ch),src=k&&GLB[k];if(!src)return null;const sk=!!MODELS[k].skinned;
  const m=sk?(THREE.SkeletonUtils?THREE.SkeletonUtils.clone(src):null):src.clone(true);if(!m)return null;if(MODELS[k].toon)toonify(m);
- const dog=m.getObjectByName('Dog'),lea=m.getObjectByName('Leash');if(dog)dog.visible=!!pet&&!GLB.dog;if(lea)lea.visible=!!pet;
- const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);
+  const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);
  let pa=null,roam=null;if(pet&&GLB.dog&&THREE.SkeletonUtils){const d=THREE.SkeletonUtils.clone(GLB.dog);toonify(d);const h=new THREE.Group();
-  if(dog){h.position.y=-.92;h.add(d);w.add(h)}/* 女孩的小狗有狗绳，跟着她走 */
-  else{d.position.set(-.525,0,-.64);h.add(d);roam={g:h,v:new THREE.Vector3(),t:new THREE.Vector3(),mode:'idle',wait:1+Math.random()*2,lag:0,sp:0,on:false}}/* 没狗绳的小狗自己走来走去 */
-  const mx=new THREE.AnimationMixer(d),cl=GLBA.dog||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};pa={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(pa.idle){pa.idle.play();pa.cur=pa.idle}}
+  h.add(d);roam=newPet(h,!!leash)
+  const mx=new THREE.AnimationMixer(d),cl=GLBA.dog||[],acts={};cl.forEach(c=>{acts[c.name]=mx.clipAction(c)});pa={mx,acts,walk:acts.Walk||null,idle:acts.Idle||null,cur:null};if(pa.idle){pa.idle.play();pa.cur=pa.idle}if(roam){roam.A=pa;roam.mesh=d;d.traverse(o=>{if(o.isMesh)o.userData.pet=roam})}}
  w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false}});
  let anim=null;if(sk){const mx=new THREE.AnimationMixer(m),cl=GLBA[k]||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};anim={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(anim.idle){anim.idle.play();anim.cur=anim.idle}}
  return {w,anim,pa,roam,rigid:!!MODELS[k].rigid}}
 /* 自己的人物换成模型：旧的方块人物藏起来，走路动画照用 */
-function applyPlayerModel(){const k=playerKey(CHAR);if(!k||!GLB[k])return;const inst=charInstance(CHAR,PET);if(!inst)return;
- if(P.model)P.g.remove(P.model);if(P.roam)scene.remove(P.roam.g);P.roam=inst.roam;P.g.children.forEach(c=>c.visible=false);P.g.add(inst.w);P.g.children.splice(P.g.children.indexOf(inst.w),1);P.g.children.unshift(inst.w);
- P.model=inst.w;P.rigid=inst.rigid;P.anim=inst.anim;P.pa=inst.pa;P.charKey=CHAR+(PET?'+':'')}
-async function setPlayer(ch,pet){if(!CHARS[ch])ch='girl';CHAR=ch;PET=!!pet;if(P.model&&P.charKey===CHAR+(PET?'+':''))return;
+function applyPlayerModel(){const k=playerKey(CHAR);if(!k||!GLB[k])return;const inst=charInstance(CHAR,PET,LEASH);if(!inst)return;
+ if(P.model)P.g.remove(P.model);if(P.roam)petRemove(P.roam);P.roam=inst.roam;if(P.roam)P.roam.local=true;P.g.children.forEach(c=>c.visible=false);P.g.add(inst.w);P.g.children.splice(P.g.children.indexOf(inst.w),1);P.g.children.unshift(inst.w);
+ P.model=inst.w;P.rigid=inst.rigid;P.anim=inst.anim;P.pa=inst.pa;P.charKey=CHAR+(PET?'+':'')+(LEASH?'L':'')}
+async function setPlayer(ch,pet,leash){if(!CHARS[ch])ch='girl';CHAR=ch;PET=!!pet;LEASH=!!leash;if(P.model&&P.charKey===CHAR+(PET?'+':'')+(LEASH?'L':''))return;
  await Promise.all([ensureModel(playerKey(ch)),PET?ensureModel('dog'):null]);applyPlayerModel()}
 function petAnim(A,sp,dt){if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.7,sp/3.4)*1.1;A.mx.update(dt)}
-/* 小狗自己逛：主人站着时在旁边走走停停，主人走远了过一下才追上去 */
-function roamTick(R,A,owner,ry,dt){if(!R)return;const g=R.g;if(!R.on){R.on=true;g.position.set(owner.x+.7,owner.y,owner.z+.3);scene.add(g)}
- const dx=owner.x-g.position.x,dz=owner.z-g.position.z,d=Math.hypot(dx,dz);
- if(d>9){g.position.set(owner.x+.7,owner.y,owner.z+.3);R.mode='idle';R.wait=1}
- if(R.mode!=='follow'&&d>2.3){R.lag+=dt;if(R.lag>(R.lagMax||(R.lagMax=.3+Math.random()*1.1))){R.mode='follow';R.lag=0;R.lagMax=0}}
- if(R.mode==='follow'){const side=(R.side=R.side||(Math.random()<.5?-1:1));R.t.set(owner.x+Math.cos(ry)*.75*side-Math.sin(ry)*.5,0,owner.z-Math.sin(ry)*.75*side-Math.cos(ry)*.5);if(d<1.1){R.mode='idle';R.wait=1.5+Math.random()*2.5;R.side=0}}
- else if(R.mode==='idle'){R.wait-=dt;if(R.wait<=0){const a=Math.random()*Math.PI*2,r=.7+Math.random()*1.1;R.t.set(owner.x+Math.cos(a)*r,0,owner.z+Math.sin(a)*r);clampPos(R.t);R.mode='wander'}}
- let want=0;if(R.mode!=='idle'){clampPos(R.t);const tx=R.t.x-g.position.x,tz=R.t.z-g.position.z,td=Math.hypot(tx,tz);
-  if(R.mode==='wander'&&td<.08){R.mode='idle';R.wait=2+Math.random()*4}
-  else{want=R.mode==='follow'?Math.min(4.6,1.2+d*1.3):1.1;const st=Math.min(td,want*dt);g.position.x+=tx/td*st;g.position.z+=tz/td*st;
+
+/* ===== 小狗（主人旁边的宠物）=====
+   自由走：在主人旁边走走停停，主人走远了过一下再追上。牵绳：跟在主人身边，绳子连着手。
+   会做的事：经过吃的摊位去闻、主人在吃的摊位前站着就坐下讨吃、先跑到主人点的摊位门口等、遇到别的狗会一起转圈玩、
+   点它会翻滚或跳、主人很久不动就趴下睡觉、晚上对着亮灯的摊位歪头、付款成功后开心转一圈 */
+const PET_ALL=new Set();
+function newPet(g,leash){return {g,leash,t:new THREE.Vector3(),mode:'idle',wait:1+Math.random()*2,lag:0,sp:0,on:false,act:'',actT:0,cd:{},idleT:0,spin:0,side:0,bub:null,line:null}}
+function petRemove(R){scene.remove(R.g);if(R.line)scene.remove(R.line);if(R.bub)R.g.remove(R.bub);PET_ALL.delete(R)}
+const PETFOOD=s=>!!s&&!s.empty&&(s.kind==='grocery'||s.kind==='food'||/肉|鱼|海鲜|烧|烤|面|饭|茶|咖啡|糕|饼|吃|鸡|猪|牛/.test((s.tag||'')+(s.name||'')));
+function petClip(R,name,loop){const A=R.A;if(!A||!A.acts)return 1;const a=A.acts[name]||A.idle;if(!a)return 1;if(a!==A.cur){a.reset();a.setLoop(loop?THREE.LoopRepeat:THREE.LoopOnce,loop?Infinity:1);a.clampWhenFinished=!loop;a.play();if(A.cur)A.cur.crossFadeTo(a,.2,false);A.cur=a}return a.getClip().duration}
+function petAct(R,name,secs,loop){R.mode='act';R.idleT=0;R.act=name;const d=petClip(R,name,loop!==false&&secs>0);R.actT=secs>0?secs:d;R.sp=0}
+function petBubble(R,txt){if(R.bub){R.g.remove(R.bub);R.bub=null}if(!txt)return;const c=document.createElement('canvas');c.width=128;c.height=128;const x=c.getContext('2d');
+ x.fillStyle='rgba(255,255,255,.95)';x.beginPath();x.arc(64,56,46,0,Math.PI*2);x.fill();x.beginPath();x.moveTo(52,96);x.lineTo(64,122);x.lineTo(76,96);x.fill();
+ x.font='600 50px "Noto Sans SC",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#5a3b1e';x.fillText(txt,64,58);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthWrite:false,transparent:true}));s.scale.set(.36,.36,1);s.position.y=.78;s.renderOrder=6;R.g.add(s);R.bub=s}
+function petLine(R,owner,ry){if(!R.leash){if(R.line){scene.remove(R.line);R.line=null}return}
+ if(!R.line){const m=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,1,5),new THREE.MeshBasicMaterial({color:'#d8423a'}));m.castShadow=false;R.line=m;scene.add(m)}
+ const hx=owner.x+Math.cos(ry)*.28,hz=owner.z-Math.sin(ry)*.28,hy=owner.y+.82,g=R.g.position,cx=g.x+Math.sin(R.g.rotation.y)*.12,cz=g.z+Math.cos(R.g.rotation.y)*.12,cy=g.y+.28;
+ const a=new THREE.Vector3(hx,hy,hz),b=new THREE.Vector3(cx,cy,cz),L=a.distanceTo(b);R.line.position.copy(a).add(b).multiplyScalar(.5);R.line.scale.set(1,L,1);R.line.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize())}
+function petNearDoor(x,z,r,f){let best=-1,bd=r;doors.forEach((d,i)=>{const s=SHOPS[i];if(!d||!s||s.empty||(f&&!f(s)))return;const dd=Math.hypot(d.x-x,d.z-z);if(dd<bd){bd=dd;best=i}});return best}
+/* 主人：owner 位置，ry 面向，osp 主人速度，info 只有自己才有（主人点了哪个摊位、开着哪间店） */
+function petTick(R,owner,ry,osp,dt,info){if(!R)return;const g=R.g,now=performance.now()/1000;PET_ALL.add(R);
+ if(!R.on){R.on=true;g.position.set(owner.x+.7,owner.y,owner.z+.3);scene.add(g)}
+ const dx=owner.x-g.position.x,dz=owner.z-g.position.z,d=Math.hypot(dx,dz),moving=osp>.05,cool=k=>(R.cd[k]||0)<now,setCd=(k,s)=>{R.cd[k]=now+s};
+ R.idleT=moving?0:R.idleT+dt;
+ if(d>9){g.position.set(owner.x+.7,owner.y,owner.z+.3);R.mode='idle';R.wait=1;petBubble(R,'')}
+ /* 主人走开：睡觉、讨吃、玩的都停下来 */
+ if(moving&&(R.mode==='lie'||R.mode==='sleep'||(R.mode==='act'&&(R.act==='Beg'||R.act==='Sniff')))){petBubble(R,'');if(R.mode!=='act')petAct(R,'Jump',0);else{R.mode='idle'}}
+ /* 先跑到主人点的摊位门口 */
+ if(info&&info.door>=0&&!R.leash&&R.mode!=='act'&&doors[info.door]){const dr=doors[info.door];R.t.set(dr.x+.55,0,dr.z+.35);R.mode='go';R.goSp=5;R.goEnd='wait'}
+ if(R.mode==='wait'&&(d<1.3||!info||info.door<0)){R.mode='idle';R.wait=1.5}
+ /* 主人很久不动：趴下，再睡着 */
+ if(R.mode==='idle'&&R.idleT>18&&d<2.2&&!(info&&info.shop>=0)){R.mode='lie';R.lieT=0;petClip(R,'Lie',true)}
+ if(R.mode==='lie'){R.lieT+=dt;if(R.lieT>6){R.mode='sleep';petClip(R,'Sleep',true);petBubble(R,'Zz')}}
+ /* 主人在吃的摊位前站着（或开着那间店）：坐下讨吃 */
+ if((R.mode==='idle'||R.mode==='wander')&&!moving&&R.idleT>1.5&&cool('beg')){const i=info&&info.shop>=0?info.shop:petNearDoor(owner.x,owner.z,1.5,PETFOOD);
+  if(i>=0&&PETFOOD(SHOPS[i])){const side=R.side||1;R.t.set(owner.x+Math.cos(ry)*.55*side,0,owner.z-Math.sin(ry)*.55*side);R.mode='go';R.goSp=1.6;R.goEnd='beg';setCd('beg',22)}}
+ /* 经过吃的摊位：凑过去闻一闻 */
+ if((R.mode==='idle'||R.mode==='wander')&&!R.leash&&cool('sniff')){const i=petNearDoor(g.position.x,g.position.z,2,PETFOOD);if(i>=0&&cool('sn'+i)){const dr=doors[i];R.t.set(dr.x+(Math.random()-.5)*.8,0,dr.z+.25);R.mode='go';R.goSp=1.8;R.goEnd='sniff';setCd('sn'+i,40);setCd('sniff',8)}}
+ /* 晚上对着亮灯的摊位歪头 */
+ if(R.mode==='idle'&&DN.n>.5&&cool('tilt')&&Math.random()<dt*.15){const i=petNearDoor(g.position.x,g.position.z,3);if(i>=0){const dr=doors[i];g.rotation.y=Math.atan2(dr.x-g.position.x,dr.z-g.position.z);petAct(R,'Tilt',0);setCd('tilt',14)}}
+ /* 遇到别的狗：一起转圈玩一下 */
+ if((R.mode==='idle'||R.mode==='wander')&&cool('meet')){for(const O of PET_ALL){if(O===R||!O.on)continue;const od=O.g.position.distanceTo(g.position);if(od<1.6&&(O.mode==='idle'||O.mode==='wander')&&(O.cd.meet||0)<now){
+  const mx=(O.g.position.x+g.position.x)/2,mz=(O.g.position.z+g.position.z)/2;[R,O].forEach((Q,j)=>{Q.mode='play';Q.playT=0;Q.pc={x:mx,z:mz,a:j*Math.PI};Q.cd.meet=now+45});break}}}
+ /* 跟着主人 */
+ const far=R.leash?1.15:2.3;
+ if(R.mode!=='follow'&&R.mode!=='act'&&R.mode!=='play'&&R.mode!=='go'&&d>far){R.lag+=dt;if(R.leash||R.lag>(R.lagMax||(R.lagMax=.3+Math.random()*1.1))){if(R.mode==='sleep'||R.mode==='lie')petBubble(R,'');R.mode='follow';R.lag=0;R.lagMax=0}}
+ if(R.mode==='go'&&d>(R.leash?1.2:7)){R.mode='follow'}
+ let want=0;
+ if(R.mode==='act'){R.actT-=dt;if(R.spin>0){const st=Math.min(R.spin,dt*7);g.rotation.y+=st;R.spin-=st}if(R.actT<=0){petBubble(R,'');R.mode='idle';R.wait=1+Math.random()*2;R.act=''}}
+ else if(R.mode==='play'){R.playT+=dt;const a=R.pc.a+R.playT*3.2,r=.42,tx=R.pc.x+Math.cos(a)*r,tz=R.pc.z+Math.sin(a)*r;const vx=tx-g.position.x,vz=tz-g.position.z;g.position.x+=vx*Math.min(1,dt*8);g.position.z+=vz*Math.min(1,dt*8);g.rotation.y=Math.atan2(-Math.sin(a),Math.cos(a));want=2.2;if(R.playT>3.2){petAct(R,'Jump',0)}}
+ else if(R.mode==='follow'){const side=(R.side=R.side||(Math.random()<.5?-1:1)),off=R.leash?.42:.75,bk=R.leash?.15:.45;R.t.set(owner.x+Math.cos(ry)*off*side-Math.sin(ry)*bk,0,owner.z-Math.sin(ry)*off*side-Math.cos(ry)*bk);if(d<(R.leash?.8:1.1)){R.mode='idle';R.wait=1.5+Math.random()*2.5}}
+ else if(R.mode==='idle'){R.wait-=dt;if(R.wait<=0){const a=Math.random()*Math.PI*2,r=R.leash?.4+Math.random()*.4:.7+Math.random()*1.1;R.t.set(owner.x+Math.cos(a)*r,0,owner.z+Math.sin(a)*r);clampPos(R.t);R.mode='wander'}}
+ if(R.mode==='go'||R.mode==='follow'||R.mode==='wander'){clampPos(R.t);const tx=R.t.x-g.position.x,tz=R.t.z-g.position.z,td=Math.hypot(tx,tz);
+  if(td<.08){if(R.mode==='go'){const e=R.goEnd;R.mode='idle';if(e==='sniff')petAct(R,'Sniff',2.6);else if(e==='beg'){g.rotation.y=Math.atan2(owner.x-g.position.x,owner.z-g.position.z);petAct(R,'Beg',5);petBubble(R,'🦴')}else if(e==='wait'){R.mode='wait';petClip(R,'Beg',true)}}else if(R.mode==='wander'){R.mode='idle';R.wait=2+Math.random()*4}}
+  else{want=R.mode==='follow'?Math.min(4.6,1.2+d*1.3):R.mode==='go'?(R.goSp||2):1.1;const st=Math.min(td,want*dt);g.position.x+=tx/td*st;g.position.z+=tz/td*st;
    let df=Math.atan2(tx,tz)-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*9)}}
+ /* 牵着绳：不会离主人太远，走远了就被绳子拉着走 */
+ if(R.leash){const lx=g.position.x-owner.x,lz=g.position.z-owner.z,ld=Math.hypot(lx,lz);if(ld>1.05){g.position.x=owner.x+lx/ld*1.05;g.position.z=owner.z+lz/ld*1.05;want=Math.max(want,osp)}}
  R.sp+=(want-R.sp)*Math.min(1,dt*6);g.position.y+=(heightAt(g.position.x,g.position.z)-g.position.y)*Math.min(1,dt*10);
- petAnim(A,R.sp>.15?R.sp*1.6:0,dt)}
-function playerAnim(sp,dt){if(P.roam)roamTick(P.roam,P.pa,P.pos,P.g.rotation.y,dt);else petAnim(P.pa,sp,dt);const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
+ if(R.bub)R.bub.position.y=.78+Math.sin(now*3)*.04;
+ petLine(R,owner,ry);
+ const A=R.A;if(A){if(R.mode==='act'||R.mode==='lie'||R.mode==='sleep'||R.mode==='wait')A.mx.update(dt);else petAnim(A,R.sp>.15?R.sp*1.6:0,dt)}}
+/* 点小狗：翻滚或开心跳 */
+function petTap(R){if(!R||R.mode==='act')return;petBubble(R,'');if(Math.random()<.55)petAct(R,'Roll',0);else{petAct(R,'Jump',0);petBubble(R,'♥')}}
+/* 付款成功：自己的小狗转一圈 */
+function petCelebrate(){const R=P.roam;if(!R)return;petAct(R,'Jump',1.1);R.spin=Math.PI*2;petBubble(R,'♥')}
+function playerAnim(sp,dt){if(P.roam)petTick(P.roam,P.pos,P.g.rotation.y,sp,dt,{door:P.pending>=0&&P.target?P.pending:-1,shop:modalOpen&&cur>=0?cur:-1});else petAnim(P.pa,sp,dt);const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
 /* 每个摊位一种样式：开发者后台可以指定，没指定就按摊位号轮流 */
 const stallStyle=s=>STALL_STYLES.includes(s.model)?s.model:STALL_STYLES[(+s.no||0)%STALL_STYLES.length];
 const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式的模型档做好了，还没放上去 */
@@ -552,14 +604,14 @@ function stallModel(s){if(!s.model&&!MODEL_STALLS.includes(+s.no))return null;co
  const pr=m.getObjectByName('Props'),bu=m.getObjectByName('Bunting');if(pr)pr.visible=!s.empty;if(bu)bu.visible=d.has('flag')&&!s.empty;m.userData.hasBunting=!!bu;return m}
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
 /* 人物：登入的顾客用自己账号选的；没登入的人看网址 ?char=，再来是开发者后台的设定，再没有就是女孩和小狗 */
-const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
+const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl',LEASH=false;
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226v');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226v');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226v')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226w');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226w');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226w')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
 async function loadModels(){const keys=Object.keys(MODELS).filter(k=>!MODELS[k].player&&!MODELS[k].pet);await Promise.all(keys.map(ensureModel));
- await setPlayer(CHAR,PET);const n=Object.keys(GLB).length;if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
+ await setPlayer(CHAR,PET,LEASH);const n=Object.keys(GLB).length;if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
 function glbClone(k){const m=GLB[k];if(!m)return null;const o=MODELS[k]||{},c=m.clone(true);if(o.scale)c.scale.setScalar(o.scale);if(o.y)c.position.y=o.y;if(o.ry)c.rotation.y=o.ry;return c}
 const glbProps=[];function placeProps(){glbProps.forEach(o=>scene.remove(o));glbProps.length=0;Object.keys(MODELS).forEach(k=>{const at=MODELS[k].at;if(!at)return;const c=glbClone(k);if(!c)return;c.position.set(at[0],at[1]+(MODELS[k].y||0),at[2]);scene.add(c);glbProps.push(c)})}
 
@@ -715,6 +767,7 @@ let down=null;const ray=new THREE.Raycaster(),mv=new THREE.Vector2(),plane=new T
 cv.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performance.now()}});
 cv.addEventListener('pointerup',e=>{if(!down||modalOpen)return;const far=Math.hypot(e.clientX-down.x,e.clientY-down.y)>12||performance.now()-down.t>600;down=null;if(far)return;
  mv.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(mv,cam);
+ {const pets=[...PET_ALL].map(R=>R.g),ph=pets.length?ray.intersectObjects(pets,true)[0]:null;if(ph){let o=ph.object;while(o&&!o.userData.pet)o=o.parent;if(o&&o.userData.pet){petTap(o.userData.pet);return}}}
  const hit=ray.intersectObjects(shopMeshes.concat(farmMeshes,festMeshes),true)[0];
  if(hit&&hit.object.userData.fest!=null){const si=hit.object.userData.fest,b=festBooths.find(x=>x.si===si);if(b){goTo(new THREE.Vector3(b.x,0,Math.max(1.3,b.z)),si);return}}
  if(hit&&hit.object.userData.crop){const pt=hit.point;goTo(new THREE.Vector3(Math.max(FARM.x0+.5,Math.min(FARM.x1-.5,pt.x)),0,Math.max(-10.8,Math.min(-4.3,pt.z+.5))),-2,hit.object.userData.crop);return}
@@ -956,7 +1009,7 @@ async function placeOrder(s,b){if(placing)return;const out=$('ordOut'),tel=($('c
   ${ol?`<div class="ok" style="background:var(--soft)"><b style="font-size:16px">你的订单链接</b><p>打开就看得到订单走到哪一步：已接单、打包、寄出、完成。${ACC.user?'在右上角「我」的订单记录也看得到。':'这部手机的「快速买 → 我的订单」也找得到。'}</p><a class="main" style="display:grid;place-items:center;text-decoration:none" href="${esc(ol)}" target="_blank" rel="noopener">看我的订单</a><button class="main" style="background:var(--soft);color:var(--ink);border:1px solid var(--line,#ccc)" data-a="copyol" data-u="${esc(ol)}">复制链接</button><a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent('我在金马伦小街的订单 #'+o.order_no+'：'+ol)}" target="_blank" rel="noopener">用 WhatsApp 存给自己</a></div>`:''}
   ${s.wa?`<a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${encodeURIComponent(s.wa)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">也用 WhatsApp 告诉店家</a>`:''}
   <button class="main" data-a="x" style="background:var(--soft);color:var(--ink)">继续逛</button>`;
- setTimeout(refresh,800)}
+ petCelebrate();setTimeout(refresh,800)}
 function ask(s,q){const log=S.chats[s.id];log.push({f:'me',t:q});renderShop();
  const chat=$('chat');const ty=document.createElement('div');ty.className='msg shop typing';ty.textContent='店家正在输入…';chat.appendChild(ty);$('sbody').scrollTop=1e6;
  const f=s.faqs.find(f=>f.q===q)||s.faqs.find(f=>f.k&&f.k.some(k=>q.toLowerCase().includes(k.toLowerCase())))||bestFaq(s.faqs,q);
@@ -1056,15 +1109,18 @@ const OSTN={new:'等店家接单',accepted:'已接单',packing:'打包中',shipp
 async function acctInit(){if(!sb||!sb.auth)return;try{const {data}=await sb.auth.getSession();ACC.user=data.session?data.session.user:null;if(ACC.user)await acctLoad()}catch(_){}
  if(!window.__authsub&&sb.auth){window.__authsub=1;sb.auth.onAuthStateChange((ev,ss)=>{if(ev==='PASSWORD_RECOVERY'&&ss&&ss.user){ACC.user=ss.user;setTimeout(()=>openMe('newpw'),400);return}if(ev==='SIGNED_OUT'){ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf()}else if(ss&&ss.user&&(!ACC.user||ACC.user.id!==ss.user.id)){ACC.user=ss.user;acctLoad().then(()=>{if(modalOpen&&cur===-7)renderMe()})}})}
  meBtnUpd();if(RECOVERY&&ACC.user)setTimeout(()=>openMe('newpw'),400)}
-async function acctLoad(){try{const r=await sb.from('customers').select('*').eq('id',ACC.user.id).maybeSingle();ACC.prof=r.error?null:r.data;ACC.noTable=!!(r.error&&/customers|relation|schema/i.test(r.error.message))}catch(_){ACC.prof=null}
- if(ACC.prof)setPlayer(ACC.prof.player_char,ACC.prof.pet);/* 登入的人一定用自己账号选的人物，网址的 ?char= 只给没登入的人用 */
+async function acctLoad(){try{const r=await sb.from('customers').select('*').eq('id',ACC.user.id).maybeSingle();ACC.prof=r.error?null:r.data;if(ACC.prof&&ACC.prof.pet_leash==null)try{ACC.prof.pet_leash=localStorage.getItem('jalan-leash')==='1'}catch(_){}ACC.noTable=!!(r.error&&/customers|relation|schema/i.test(r.error.message))}catch(_){ACC.prof=null}
+ if(ACC.prof)setPlayer(ACC.prof.player_char,ACC.prof.pet,ACC.prof.pet_leash);/* 登入的人一定用自己账号选的人物，网址的 ?char= 只给没登入的人用 */
  try{const toks=pastOrders().map(o=>o.tok).filter(Boolean).slice(0,30);if(toks.length)sb.rpc('claim_orders',{toks}).then(()=>{},()=>{})}catch(_){}
  meBtnUpd();liveSelf()}
 function meBtnUpd(){const b=$('meBtn');if(!b)return;const n=ACC.prof&&ACC.prof.display_name;b.textContent=ACC.user?(n?n.slice(0,4):'我'):'登入';b.classList.toggle('on',!!ACC.user)}
-async function saveProfile(ch){const p=Object.assign({display_name:'',phone:'',address:'',player_char:CHAR,pet:PET},ACC.prof||{},ch);
- const r=await sb.rpc('customer_save',{p_name:p.display_name,p_phone:p.phone,p_address:p.address,p_char:p.player_char,p_pet:!!p.pet});if(r.error)throw r.error;
+async function saveProfile(ch){const p=Object.assign({display_name:'',phone:'',address:'',player_char:CHAR,pet:PET,pet_leash:LEASH},ACC.prof||{},ch);
+ const a={p_name:p.display_name,p_phone:p.phone,p_address:p.address,p_char:p.player_char,p_pet:!!p.pet};let r=await sb.rpc('customer_save',Object.assign({p_leash:!!p.pet_leash},a));
+ /* 资料库还没跑 step12 的话，先用旧的存法（牵绳设定只记在这台机） */
+ if(r.error&&/customer_save|p_leash|function|schema/i.test(r.error.message||'')){r=await sb.rpc('customer_save',a);if(!r.error)try{localStorage.setItem('jalan-leash',p.pet_leash?'1':'0')}catch(_){}}
+ if(r.error)throw r.error;
  ACC.prof=Object.assign({},ACC.prof||{points:0},p,{phone:String(p.phone||'').replace(/[^0-9+]/g,'')});meBtnUpd();liveSelf();return ACC.prof}
-function openMe(view){cur=-7;ACC.view=view||(ACC.user?(ACC.prof?'me':'pick'):'login');if(ACC.view==='pick'&&!ACC.draft)ACC.draft={c:(ACC.prof&&ACC.prof.player_char)||CHAR,p:ACC.prof?ACC.prof.pet:PET};renderMe();if(ACC.view==='me')loadMyOrders()}
+function openMe(view){cur=-7;ACC.view=view||(ACC.user?(ACC.prof?'me':'pick'):'login');if(ACC.view==='pick'&&!ACC.draft)ACC.draft={c:(ACC.prof&&ACC.prof.player_char)||CHAR,p:ACC.prof?!!ACC.prof.pet:PET,l:ACC.prof?!!ACC.prof.pet_leash:LEASH};renderMe();if(ACC.view==='me')loadMyOrders()}
 function meHead(t,sub){return `<div class="shead" style="background:#3b3f8f"><button class="x" data-a="x" aria-label="关闭">×</button><h2>${esc(t)}</h2>${sub?`<p>${esc(sub)}</p>`:''}</div>`}
 function charCard(k,on){const c=CHARS[k];return `<button class="charc${on?' on':''}" data-m="pickc" data-c="${k}"><img src="${esc(c.img)}" alt="${esc(c.name)}"><b>${esc(c.name)}</b></button>`}
 function renderMe(){const v=ACC.view;let h='';
@@ -1080,7 +1136,8 @@ function renderMe(){const v=ACC.view;let h='';
   <button class="main">保存新密码</button></form><p class="note" id="meMsg"></p></div>`}
  else if(v==='pick'){const d=ACC.draft,first=!ACC.prof;
   h=meHead(first?'选你的人物':'换人物',first?'第 1 步，共 2 步：在小街上大家会看到这个人物':'选好按保存，马上换')+`<div class="sbody" id="sbody"><div class="chargrid">${Object.keys(CHARS).map(k=>charCard(k,d.c===k)).join('')}</div>
-  <label class="petrow"><input type="checkbox" id="mePet" ${d.p?'checked':''}> 带小狗一起逛街</label>
+  <p class="pethd">宠物</p><div class="petgrid"><button class="petc${d.p?'':' on'}" data-m="pickp" data-v="0"><span class="nop">✕</span><b>不带</b></button><button class="petc${d.p?' on':''}" data-m="pickp" data-v="1"><img src="img/pet_corgi.png?v=1" alt=""><b>柯基</b></button></div>
+  ${d.p?`<p class="pethd">怎么带</p><div class="seg"><button class="${d.l?'on':''}" data-m="pickl" data-v="1">牵绳</button><button class="${d.l?'':'on'}" data-m="pickl" data-v="0">自由走</button></div><p class="note">${d.l?'牵绳：柯基一直跟在你身边。':'自由走：柯基会自己去闻一闻、玩一玩，走远了再追上来。'}</p>`:''}
   <button class="main" data-m="pickok">${first?'下一步':'保存'}</button>${first?'':`<button class="main" data-m="toMe" style="background:var(--soft);color:var(--ink)">取消</button>`}<p class="err" id="meMsg"></p></div>`}
  else if(v==='info'){const p=ACC.prof||{},first=!ACC.prof;
   h=meHead(first?'你的资料':'修改资料',first?'第 2 步，共 2 步：下单时会自动带入，店家用来联系你':'下单时会自动带入')+`<div class="sbody" id="sbody"><form id="meInfo" class="meform">
@@ -1091,7 +1148,7 @@ function renderMe(){const v=ACC.view;let h='';
  else{const p=ACC.prof||{},c=CHARS[p.player_char]||CHARS.girl,os=ACC.orders;
   h=meHead(p.display_name||'我',ACC.user?ACC.user.email:'')+`<div class="sbody" id="sbody">
   <div class="mecard"><div class="mehd"><b>我的订单</b>${os&&os.length?`<small>${os.length} 张</small>`:''}</div>${os==null?'<p class="note">正在读取…</p>':os.err?`<p class="err">${esc(os.err)}</p>`:os.length?os.map(o=>`<a class="orow" href="${esc(orderLink(o.token))}" target="_blank" rel="noopener"><span class="ost ${esc(o.status)}">${esc(OSTN[o.status]||o.status)}</span><span class="tx"><b>${esc(o.shop)} · #${esc(o.no)}</b><small>${esc(md(o.created_at))} · ${(o.items||[]).map(i=>esc(i.name)+' ×'+(+i.qty)).join('、')}</small></span><span class="am">${+o.total?'RM'+esc(+o.total):o.quote?'报价':''}</span></a>`).join(''):'<p class="note">还没有订单。逛逛小街，挑到喜欢的就下单吧。</p>'}</div>
-  <div class="mecard"><div class="mehd"><b>我的人物</b><button class="lnk" data-m="toPick">换人物</button></div><div class="mechar"><img src="${esc(c.img)}" alt=""><span><b>${esc(c.name)}</b><small>${p.pet?'带着小狗':'没带宠物'}</small></span></div></div>
+  <div class="mecard"><div class="mehd"><b>我的人物</b><button class="lnk" data-m="toPick">换人物</button></div><div class="mechar"><img src="${esc(c.img)}" alt=""><span><b>${esc(c.name)}</b><small>${p.pet?(p.pet_leash?'带着柯基（牵绳）':'带着柯基（自由走）'):'没带宠物'}</small></span></div></div>
   <div class="mecard"><div class="mehd"><b>我的资料</b><button class="lnk" data-m="toInfo">修改</button></div><p class="kv"><span>称呼</span>${esc(p.display_name||'没填')}</p><p class="kv"><span>电话</span>${esc(p.phone||'没填')}</p><p class="kv"><span>地址</span>${esc(p.address||'没填')}</p></div>
   <div class="mecard"><div class="mehd"><b>会员积分</b></div><p class="pts">${+p.points||0} <small>分</small></p><p class="note">会员积分和回馈正在准备，以后买东西会自动累积。</p></div>
   <button class="main" data-m="out" style="background:var(--soft);color:var(--ink)">登出</button></div>`}
@@ -1101,9 +1158,11 @@ function authErr2(t){if(/Invalid login/i.test(t))return '邮箱或密码不对';
 sheet.addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
  if(m==='login'){ACC.back=cur>=0?{cur,tab}:null;openMe('login');return}
  if(m==='atab'){ACC.authTab=b.dataset.k;ACC.msg='';renderMe();return}
- if(m==='pickc'){ACC.draft.c=b.dataset.c;ACC.draft.p=$('mePet').checked;renderMe();return}
- if(m==='pickok'){ACC.draft.p=$('mePet').checked;if(!ACC.prof){setPlayer(ACC.draft.c,ACC.draft.p);ACC.view='info';renderMe();return}
-  b.disabled=true;try{await saveProfile({player_char:ACC.draft.c,pet:ACC.draft.p});setPlayer(ACC.draft.c,ACC.draft.p);ACC.draft=null;openMe('me')}catch(er){b.disabled=false;$('meMsg').textContent=er.message||String(er)}return}
+ if(m==='pickc'){ACC.draft.c=b.dataset.c;renderMe();return}
+ if(m==='pickp'){ACC.draft.p=b.dataset.v==='1';renderMe();return}
+ if(m==='pickl'){ACC.draft.l=b.dataset.v==='1';renderMe();return}
+ if(m==='pickok'){const d=ACC.draft;if(!ACC.prof){setPlayer(d.c,d.p,d.l);ACC.view='info';renderMe();return}
+  b.disabled=true;try{await saveProfile({player_char:d.c,pet:d.p,pet_leash:d.l});setPlayer(d.c,d.p,d.l);ACC.draft=null;openMe('me')}catch(er){b.disabled=false;$('meMsg').textContent=er.message||String(er)}return}
  if(m==='toPick'){ACC.draft=null;openMe('pick');return}
  if(m==='toInfo'){openMe('info');return}
  if(m==='takeback'){LIVE.away=false;LIVE.t0=Date.now();liveHi();LIVE.sent=0;closeSheet();return}
@@ -1125,7 +1184,7 @@ sheet.addEventListener('submit',async e=>{const f=e.target;if(!['meAuth','meInfo
   ACC.user=r.data.session.user;await acctLoad();if(!ACC.prof){ACC.draft=null;openMe(ACC.noTable?'me':'pick');return}afterAcct();return}
  const name=$('meName').value.trim(),tel=$('meTel').value.replace(/[^0-9+]/g,''),addr=$('meAddr').value.trim();
  if(!name){out.textContent='请填称呼';return}if(tel&&(tel.length<8||tel.length>16)){out.textContent='电话号码不对';return}
- btn.disabled=true;try{const d=ACC.draft;await saveProfile(Object.assign({display_name:name,phone:tel,address:addr},d?{player_char:d.c,pet:d.p}:{}));ACC.draft=null;afterAcct()}catch(er){btn.disabled=false;out.textContent=/customer_save|function|schema/i.test(er.message||'')?'账号功能要等管理员跑好资料库设定才能用。':(er.message||String(er))}},true);
+ btn.disabled=true;try{const d=ACC.draft;await saveProfile(Object.assign({display_name:name,phone:tel,address:addr},d?{player_char:d.c,pet:d.p,pet_leash:d.l}:{}));ACC.draft=null;afterAcct()}catch(er){btn.disabled=false;out.textContent=/customer_save|function|schema/i.test(er.message||'')?'账号功能要等管理员跑好资料库设定才能用。':(er.message||String(er))}},true);
 function afterAcct(){if(ACC.back){const bk=ACC.back;ACC.back=null;cur=bk.cur;tab='bag';renderShop();return}openMe('me')}
 $('meBtn').onclick=()=>openMe();
 
@@ -1148,14 +1207,14 @@ function liveSelf(){LIVE.sent=0;if(liveMe())liveHi();else if(LIVE.ok)LIVE.ch.sen
 function nameTag(t){const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');g.font='600 30px "Noto Sans SC",sans-serif';const w=Math.min(240,g.measureText(t).width+28);g.fillStyle='rgba(30,30,60,.78)';const x=(256-w)/2;g.beginPath();if(g.roundRect)g.roundRect(x,10,w,44,22);else g.rect(x,10,w,44);g.fill();g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(t,128,33);
  const tx=new THREE.CanvasTexture(c);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false}));s.scale.set(1.6,.4,1);s.position.y=2.05;s.renderOrder=5;return s}
 function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;if(liveSame(d))return;const pid=typeof d.a==='string'&&d.a?'a:'+d.a.slice(0,16):d.id;const x=+d.x,z=+d.z,r=+d.r;if(!isFinite(x)||!isFinite(z)||!isFinite(r)||Math.abs(x)>400||Math.abs(z)>60)return;
- const ch=CHARS[d.c]?d.c:'girl',pet=!!d.pet,name=String(d.n||'').slice(0,12)||'逛街的人',key=ch+(pet?'+':'')+name;
+ const ch=CHARS[d.c]?d.c:'girl',pet=!!d.pet,leash=!!d.pl,name=String(d.n||'').slice(0,12)||'逛街的人',key=ch+(pet?'+':'')+(leash?'L':'')+name;
  let p=LIVE.peers.get(pid);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,buf:[],t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(pid,p)}
  {const now0=performance.now(),B=p.buf,L=B[B.length-1];let now=now0;
   if(isFinite(+d.ts)&&d.ts>0){const off=now0-d.ts;if(p.off==null||off<p.off||p.dev!==d.id)p.off=off;else p.off+=(off-p.off)*.002;now=Math.min(now0,+d.ts+p.off);p.jit=Math.max(now0-now,(p.jit||0)*.98);if(L&&now<=L.t)now=L.t+1}
   if(L&&(now-L.t>LIVE_SEND*2.5||Math.hypot(x-L.x,z-L.z)>6)){if(Math.hypot(x-L.x,z-L.z)>6)B.length=0;else B.push({t:now-LIVE_SEND,x:L.x,z:L.z,r:L.r,m:L.m,s:L.s})}
   B.push({t:now,x,z,r,m:d.m===undefined?(L&&Math.hypot(x-L.x,z-L.z)>.03?1:0):(+d.m?1:0),s:+d.s||(d.m===undefined?3.4:0)});if(B.length>12)B.splice(0,B.length-12);p.t=now;p.dev=d.id}
- if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(pid))return;p.g.clear();if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
-function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);LIVE.peers.delete(id)}
+ if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(pid))return;p.g.clear();if(p.inst&&p.inst.roam)petRemove(p.inst.roam);const inst=charInstance(ch,pet,leash);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
+function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);if(p.inst&&p.inst.roam)petRemove(p.inst.roam);LIVE.peers.delete(id)}
 /* 别人的人物：收到的位置先存起来，画面慢 0.22 秒按时间平均走过去，所以走路不会一顿一顿或飘来飘去 */
 const LIVE_SEND=130,LIVE_DELAY=200;
 /* 网址加 ?lag=1：左上角显示到对方手机来回要多久、这部手机每秒画几张，用来查延迟 */
@@ -1168,7 +1227,7 @@ function lagShow(now){if(!LAG.on)return;LAG.fr++;if(now-LAG.t<1000)return;LAG.fp
 function liveTick(now,dt,sp){lagShow(now);if(!LIVE.ch)return;
  if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,moving=sp>.05,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.03||Math.abs(r-LIVE.lr)>.08,chg=moving!==LIVE.lm;
   if(chg||(mv&&now-LIVE.sent>LIVE_SEND)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.lm=moving;
-   LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,ts:Math.round(now),x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),m:moving?1:0,s:+sp.toFixed(1),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
+   LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,ts:Math.round(now),x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),m:moving?1:0,s:+sp.toFixed(1),c:CHAR,pet:PET,pl:LEASH,n:ACC.prof.display_name||''}})}}
  LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,B=p.buf;if(!B||!B.length)return;p.dly=Math.min(500,Math.max(LIVE_DELAY,(p.jit||0)+100));const rt=now-p.dly;
   while(B.length>2&&B[1].t<=rt)B.shift();
   let x,z,r,m,sv;const a=B[0],b=B[1];
@@ -1178,7 +1237,7 @@ function liveTick(now,dt,sp){lagShow(now);if(!LIVE.ch)return;
   g.position.x=x;g.position.z=z;g.position.y+=(heightAt(x,z)-g.position.y)*Math.min(1,dt*10);
   let df=r-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*14);
   const want=m?Math.max(1.2,sv||3.4):0;p.sp+=(want-p.sp)*Math.min(1,dt*10);const I=p.inst;if(!I)return;
-  if(I.roam)roamTick(I.roam,I.pa,g.position,g.rotation.y,dt);else petAnim(I.pa,p.sp>.3?p.sp:0,dt);
+  if(I.roam)petTick(I.roam,g.position,g.rotation.y,p.sp,dt,null);else petAnim(I.pa,p.sp>.3?p.sp:0,dt);
   if(I.anim){const A=I.anim,w2=p.sp>.3?A.walk:A.idle;if(w2&&w2!==A.cur){w2.reset().play();if(A.cur)A.cur.crossFadeTo(w2,.2,false);A.cur=w2}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt)}
   else{p.ph+=dt*(p.sp>.3?9:0);const w=I.w,mvg=p.sp>.3;w.position.y=.92+Math.abs(Math.sin(p.ph))*(mvg?.05:0);w.rotation.z+=((mvg?Math.sin(p.ph)*.07:0)-w.rotation.z)*.25;w.rotation.x+=((mvg?.05:0)-w.rotation.x)*.2}})}
 
