@@ -161,9 +161,9 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226w"></script>
+<script src="config.js?v=20261226x"></script>
 <script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226w';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261226x';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 </script>
@@ -503,7 +503,7 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
 const STALL_STYLES=['puffy','scallop','stripe','canvas'];
-const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=5',player:'girl',toon:true,skinned:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true},dog:{url:'models/dog.glb?v=2',pet:true,toon:true,skinned:true}};const GLB={};
+const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=5',player:'girl',toon:true,skinned:true,handLen:.23},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true,handLen:.27},dog:{url:'models/dog.glb?v=2',pet:true,toon:true,skinned:true},hen:{url:'models/hen.glb?v=1',hen:true,toon:true,skinned:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
@@ -517,7 +517,7 @@ function charInstance(ch,pet,leash){const k=playerKey(ch),src=k&&GLB[k];if(!src)
  const m=sk?(THREE.SkeletonUtils?THREE.SkeletonUtils.clone(src):null):src.clone(true);if(!m)return null;if(MODELS[k].toon)toonify(m);
   const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);
  let pa=null,roam=null;if(pet&&GLB.dog&&THREE.SkeletonUtils){const d=THREE.SkeletonUtils.clone(GLB.dog);toonify(d);const h=new THREE.Group();
-  h.add(d);roam=newPet(h,!!leash)
+  h.add(d);roam=newPet(h,!!leash);roam.hands=['forearm_L','forearm_R'].map(n=>m.getObjectByName(n)).filter(Boolean);roam.handLen=MODELS[k].handLen||.24
   const mx=new THREE.AnimationMixer(d),cl=GLBA.dog||[],acts={};cl.forEach(c=>{acts[c.name]=mx.clipAction(c)});pa={mx,acts,walk:acts.Walk||null,idle:acts.Idle||null,cur:null};if(pa.idle){pa.idle.play();pa.cur=pa.idle}if(roam){roam.A=pa;roam.mesh=d;d.traverse(o=>{if(o.isMesh)o.userData.pet=roam})}}
  w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false}});
  let anim=null;if(sk){const mx=new THREE.AnimationMixer(m),cl=GLBA[k]||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};anim={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(anim.idle){anim.idle.play();anim.cur=anim.idle}}
@@ -546,8 +546,11 @@ function petBubble(R,txt){if(R.bub){R.g.remove(R.bub);R.bub=null}if(!txt)return;
  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthWrite:false,transparent:true}));s.scale.set(.36,.36,1);s.position.y=.78;s.renderOrder=6;R.g.add(s);R.bub=s}
 function petLine(R,owner,ry){if(!R.leash){if(R.line){scene.remove(R.line);R.line=null}return}
  if(!R.line){const m=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,1,5),new THREE.MeshBasicMaterial({color:'#d8423a'}));m.castShadow=false;R.line=m;scene.add(m)}
- const hx=owner.x+Math.cos(ry)*.28,hz=owner.z-Math.sin(ry)*.28,hy=owner.y+.82,g=R.g.position,cx=g.x+Math.sin(R.g.rotation.y)*.12,cz=g.z+Math.cos(R.g.rotation.y)*.12,cy=g.y+.28;
- const a=new THREE.Vector3(hx,hy,hz),b=new THREE.Vector3(cx,cy,cz),L=a.distanceTo(b);R.line.position.copy(a).add(b).multiplyScalar(.5);R.line.scale.set(1,L,1);R.line.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize())}
+ let hx=owner.x+Math.cos(ry)*.28,hz=owner.z-Math.sin(ry)*.28,hy=owner.y+.82;const g=R.g.position;
+ /* 绳子绑在靠狗那边的手上（跟着手摆） */
+ if(R.hands&&R.hands.length){let best=null,bd=1e9;R.hands.forEach(b=>{b.updateWorldMatrix(true,false);const v=b.localToWorld(new THREE.Vector3(0,R.handLen,0));const dd=(v.x-g.x)**2+(v.z-g.z)**2;if(dd<bd){bd=dd;best=v}});if(best){hx=best.x;hy=best.y;hz=best.z}}
+ const cx=g.x+Math.sin(R.g.rotation.y)*.12,cz=g.z+Math.cos(R.g.rotation.y)*.12,cy=g.y+.28;
+ const a=new THREE.Vector3(hx,hy-.02,hz),b=new THREE.Vector3(cx,cy,cz),L=a.distanceTo(b);R.line.position.copy(a).add(b).multiplyScalar(.5);R.line.scale.set(1,L,1);R.line.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize())}
 function petNearDoor(x,z,r,f){let best=-1,bd=r;doors.forEach((d,i)=>{const s=SHOPS[i];if(!d||!s||s.empty||(f&&!f(s)))return;const dd=Math.hypot(d.x-x,d.z-z);if(dd<bd){bd=dd;best=i}});return best}
 /* 主人：owner 位置，ry 面向，osp 主人速度，info 只有自己才有（主人点了哪个摊位、开着哪间店） */
 function petTick(R,owner,ry,osp,dt,info){if(!R)return;const g=R.g,now=performance.now()/1000;PET_ALL.add(R);
@@ -573,21 +576,25 @@ function petTick(R,owner,ry,osp,dt,info){if(!R)return;const g=R.g,now=performanc
  /* 遇到别的狗：一起转圈玩一下 */
  if((R.mode==='idle'||R.mode==='wander')&&cool('meet')){for(const O of PET_ALL){if(O===R||!O.on)continue;const od=O.g.position.distanceTo(g.position);if(od<1.6&&(O.mode==='idle'||O.mode==='wander')&&(O.cd.meet||0)<now){
   const mx=(O.g.position.x+g.position.x)/2,mz=(O.g.position.z+g.position.z)/2;[R,O].forEach((Q,j)=>{Q.mode='play';Q.playT=0;Q.pc={x:mx,z:mz,a:j*Math.PI};Q.cd.meet=now+45});break}}}
+ petHen(R,owner);
  /* 跟着主人 */
- const far=R.leash?1.15:2.3;
- if(R.mode!=='follow'&&R.mode!=='act'&&R.mode!=='play'&&R.mode!=='go'&&d>far){R.lag+=dt;if(R.leash||R.lag>(R.lagMax||(R.lagMax=.3+Math.random()*1.1))){if(R.mode==='sleep'||R.mode==='lie')petBubble(R,'');R.mode='follow';R.lag=0;R.lagMax=0}}
+ const far=R.leash?.85:2.3;
+ if(R.mode!=='follow'&&R.mode!=='act'&&R.mode!=='play'&&R.mode!=='go'&&R.mode!=='chase'&&d>far){R.lag+=dt;if(R.leash||R.lag>(R.lagMax||(R.lagMax=.3+Math.random()*1.1))){if(R.mode==='sleep'||R.mode==='lie')petBubble(R,'');R.mode='follow';R.lag=0;R.lagMax=0}}
  if(R.mode==='go'&&d>(R.leash?1.2:7)){R.mode='follow'}
  let want=0;
  if(R.mode==='act'){R.actT-=dt;if(R.spin>0){const st=Math.min(R.spin,dt*7);g.rotation.y+=st;R.spin-=st}if(R.actT<=0){petBubble(R,'');R.mode='idle';R.wait=1+Math.random()*2;R.act=''}}
  else if(R.mode==='play'){R.playT+=dt;const a=R.pc.a+R.playT*3.2,r=.42,tx=R.pc.x+Math.cos(a)*r,tz=R.pc.z+Math.sin(a)*r;const vx=tx-g.position.x,vz=tz-g.position.z;g.position.x+=vx*Math.min(1,dt*8);g.position.z+=vz*Math.min(1,dt*8);g.rotation.y=Math.atan2(-Math.sin(a),Math.cos(a));want=2.2;if(R.playT>3.2){petAct(R,'Jump',0)}}
  else if(R.mode==='follow'){const side=(R.side=R.side||(Math.random()<.5?-1:1)),off=R.leash?.42:.75,bk=R.leash?.15:.45;R.t.set(owner.x+Math.cos(ry)*off*side-Math.sin(ry)*bk,0,owner.z-Math.sin(ry)*off*side-Math.cos(ry)*bk);if(d<(R.leash?.8:1.1)){R.mode='idle';R.wait=1.5+Math.random()*2.5}}
  else if(R.mode==='idle'){R.wait-=dt;if(R.wait<=0){const a=Math.random()*Math.PI*2,r=R.leash?.4+Math.random()*.4:.7+Math.random()*1.1;R.t.set(owner.x+Math.cos(a)*r,0,owner.z+Math.sin(a)*r);clampPos(R.t);R.mode='wander'}}
- if(R.mode==='go'||R.mode==='follow'||R.mode==='wander'){clampPos(R.t);const tx=R.t.x-g.position.x,tz=R.t.z-g.position.z,td=Math.hypot(tx,tz);
+ if(R.mode==='chase'){R.chaseT-=dt;const hp=R.hen.g.position,cx=hp.x-R.g.position.x,cz=hp.z-R.g.position.z,cd=Math.hypot(cx,cz)||1;R.t.set(hp.x-cx/cd*.45,0,hp.z-cz/cd*.45);if(cd<.6&&R.hen.mode==='flee')R.hen.t=Math.max(R.hen.t,.8);if(R.chaseT<=0){R.mode='follow';R.hen=null;petBubble(R,'');R.t.copy(owner)}}
+ if(R.mode==='go'||R.mode==='follow'||R.mode==='wander'||R.mode==='chase'){if(R.mode==='chase'||inFarm(R.t.x,R.t.z)&&(R.mode==='follow'&&inFarm(owner.x,owner.z))||inAlley(R.t.x,R.t.z)&&(R.mode==='chase'||inAlley(owner.x,owner.z)))0;else clampPos(R.t);const tx=R.t.x-g.position.x,tz=R.t.z-g.position.z,td=Math.hypot(tx,tz);
   if(td<.08){if(R.mode==='go'){const e=R.goEnd;R.mode='idle';if(e==='sniff')petAct(R,'Sniff',2.6);else if(e==='beg'){g.rotation.y=Math.atan2(owner.x-g.position.x,owner.z-g.position.z);petAct(R,'Beg',5);petBubble(R,'🦴')}else if(e==='wait'){R.mode='wait';petClip(R,'Beg',true)}}else if(R.mode==='wander'){R.mode='idle';R.wait=2+Math.random()*4}}
-  else{want=R.mode==='follow'?Math.min(4.6,1.2+d*1.3):R.mode==='go'?(R.goSp||2):1.1;const st=Math.min(td,want*dt);g.position.x+=tx/td*st;g.position.z+=tz/td*st;
+  else{want=R.mode==='chase'?3.6:R.mode==='follow'?Math.min(4.6,1.2+d*1.3):R.mode==='go'?(R.goSp||2):1.1;const st=Math.min(td,want*dt);g.position.x+=tx/td*st;g.position.z+=tz/td*st;
    let df=Math.atan2(tx,tz)-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*9)}}
  /* 牵着绳：不会离主人太远，走远了就被绳子拉着走 */
- if(R.leash){const lx=g.position.x-owner.x,lz=g.position.z-owner.z,ld=Math.hypot(lx,lz);if(ld>1.05){g.position.x=owner.x+lx/ld*1.05;g.position.z=owner.z+lz/ld*1.05;want=Math.max(want,osp)}}
+ if(R.leash){const lx=g.position.x-owner.x,lz=g.position.z-owner.z,ld=Math.hypot(lx,lz);if(ld>1.05){g.position.x=owner.x+lx/ld*1.05;g.position.z=owner.z+lz/ld*1.05;want=Math.max(want,osp,1.5);
+  if(R.mode!=='follow'){if(R.bub)petBubble(R,'');R.mode='follow';R.act='';R.spin=0}
+  let df=Math.atan2(-lx,-lz)-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*14)}}
  R.sp+=(want-R.sp)*Math.min(1,dt*6);g.position.y+=(heightAt(g.position.x,g.position.z)-g.position.y)*Math.min(1,dt*10);
  if(R.bub)R.bub.position.y=.78+Math.sin(now*3)*.04;
  petLine(R,owner,ry);
@@ -606,10 +613,10 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：登入的顾客用自己账号选的；没登入的人看网址 ?char=，再来是开发者后台的设定，再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl',LEASH=false;
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226w');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226w');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226w')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226x');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226x');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226x')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
-  return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
+  return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet&&!MODELS[k].hen)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
 async function loadModels(){const keys=Object.keys(MODELS).filter(k=>!MODELS[k].player&&!MODELS[k].pet);await Promise.all(keys.map(ensureModel));
  await setPlayer(CHAR,PET,LEASH);const n=Object.keys(GLB).length;if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
 function glbClone(k){const m=GLB[k];if(!m)return null;const o=MODELS[k]||{},c=m.clone(true);if(o.scale)c.scale.setScalar(o.scale);if(o.y)c.position.y=o.y;if(o.ry)c.rotation.y=o.ry;return c}
@@ -817,7 +824,32 @@ function buildFarm(){
  const basket=new THREE.Group();basket.position.set(0,.95,.35);f.g.add(basket);box(.4,.22,.3,'#b07a43',0,0,0,basket);
  const inB=[0,1,2,3].map(i=>{const v=ball(.1,'#7ccf5a',-.12+(i%2)*.24,.14,(i>1?.07:-.07),basket,6);v.visible=false;return v});
  f.g.position.set(x0+.8,.45,-7.6);
- farmer={f,rows,inB,crate:new THREE.Vector3(x1-1.5,.45,-7.2),crateVeg,state:'walk',tgt:null,t:0,n:0,bub:bubble(),say:5,sayOn:0}}
+ farmer={f,rows,inB,crate:new THREE.Vector3(x1-1.5,.45,-7.2),crateVeg,state:'walk',tgt:null,t:0,n:0,bub:bubble(),say:5,sayOn:0};buildHens(g)}
+
+/* ===== 菜园的鸡：在菜园前面那层和小路上走走、啄米；小狗来了会拍翅膀逃跑 ===== */
+let HENS=[];
+function henZone(){if(!FARM)return null;const ax=ALX!=null?ALX:(FARM.x0+FARM.x1)/2;return {ax,fx0:Math.max(FARM.x0+.5,ax-3),fx1:Math.min(FARM.x1-.5,ax+3)}}
+function henSpot(Z,inA){return inA&&ALX!=null?new THREE.Vector3(Z.ax+(Math.random()-.5)*1,0,-4.3+Math.random()*2.6):new THREE.Vector3(Z.fx0+Math.random()*(Z.fx1-Z.fx0),0,-6.1+Math.random()*1.9)}
+const henInA=p=>ALX!=null&&Math.abs(p.x-ALX)<.75&&p.z>-4.35;
+function henKeep(Z,p){if(henInA(p)){p.x=Math.max(Z.ax-.6,Math.min(Z.ax+.6,p.x));p.z=Math.min(-1.5,p.z)}else{p.x=Math.max(Z.fx0,Math.min(Z.fx1,p.x));p.z=Math.max(-6.1,Math.min(-4.2,p.z))}return p}
+function buildHens(g){HENS=[];const Z=henZone();if(!Z||!GLB.hen||!THREE.SkeletonUtils)return;
+ for(let i=0;i<3;i++){const m=THREE.SkeletonUtils.clone(GLB.hen);toonify(m);const h=new THREE.Group();h.add(m);const p=henSpot(Z,i===0);h.position.set(p.x,heightAt(p.x,p.z),p.z);h.rotation.y=Math.random()*6.28;g.add(h);
+  const mx=new THREE.AnimationMixer(m),acts={};(GLBA.hen||[]).forEach(c=>{acts[c.name]=mx.clipAction(c)});const H={g:h,mx,acts,cur:null,mode:'idle',t:1+Math.random()*3,tgt:null,via:null,run:null};henClip(H,'Idle');HENS.push(H)}}
+function henClip(H,n){const a=H.acts[n];if(!a||a===H.cur)return;a.reset().play();if(H.cur)H.cur.crossFadeTo(a,.15,false);H.cur=a}
+function henScare(H,from,secs){H.mode='flee';H.t=secs;H.run=from;henClip(H,'Flap')}
+function henTick(dt){if(!HENS.length)return;const Z=henZone();if(!Z)return;const night=DN.n>.6;
+ HENS.forEach(H=>{const g=H.g,p=g.position;let sp=0;
+  if(H.mode==='flee'){H.t-=dt;const dx=p.x-H.run.x,dz=p.z-H.run.z,dd=Math.hypot(dx,dz)||1;const tx=p.x+dx/dd,tz=p.z+dz/dd;const q=henKeep(Z,new THREE.Vector3(tx,0,tz));
+   let vx=q.x-p.x,vz=q.z-p.z,vd=Math.hypot(vx,vz);if(vd<.3){vx=-dz/dd;vz=dx/dd;vd=1}sp=2.4;p.x+=vx/vd*sp*dt;p.z+=vz/vd*sp*dt;henKeep(Z,p);g.rotation.y=Math.atan2(vx,vz);if(H.t<=0){H.mode='idle';H.t=1.5;henClip(H,'Idle')}}
+  else if(H.mode==='walk'){const T=H.via||H.tgt,dx=T.x-p.x,dz=T.z-p.z,d=Math.hypot(dx,dz);if(d<.06){if(H.via)H.via=null;else{H.mode=Math.random()<.6?'peck':'idle';H.t=H.mode==='peck'?2+Math.random()*2:1.5+Math.random()*3;henClip(H,H.mode==='peck'?'Peck':'Idle')}}
+   else{sp=.45;const st=Math.min(d,sp*dt);p.x+=dx/d*st;p.z+=dz/d*st;let df=Math.atan2(dx,dz)-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*6)}}
+  else{H.t-=dt;if(H.t<=0&&!night){const toA=Math.random()<.3;H.tgt=henSpot(Z,toA);H.via=(henInA(p)!==toA&&ALX!=null)?new THREE.Vector3(Z.ax,0,-4.3):null;H.mode='walk';henClip(H,'Walk')}else if(H.t<=0){H.t=3}}
+  p.y+=(heightAt(p.x,p.z)-p.y)*Math.min(1,dt*10);H.mx.update(dt)})}
+/* 小狗看到附近的鸡：自由走的去追一下（鸡拍翅膀逃），牵绳的只会叫、往那边拉 */
+function petHen(R,owner){if(!HENS.length||R.mode==='chase'||R.mode==='act'||R.mode==='lie'||R.mode==='sleep')return;const now=performance.now()/1000;if((R.cd.hen||0)>now)return;
+ let best=null,bd=3.6;HENS.forEach(H=>{const d=H.g.position.distanceTo(R.g.position);if(d<bd){bd=d;best=H}});if(!best)return;R.cd.hen=now+20;
+ const hp=best.g.position;if(R.leash){R.g.rotation.y=Math.atan2(hp.x-R.g.position.x,hp.z-R.g.position.z);petAct(R,'Jump',0);petBubble(R,'汪！');henScare(best,R.g.position.clone(),1.6);return}
+ R.mode='chase';R.hen=best;R.chaseT=3.2;petBubble(R,'汪！');henScare(best,R.g.position,3.6)}
 const FARM_SAYS=['今天的菜很漂亮','高原的菜特别甜','收完这排就送去摊位','早上冷，菜才好吃'];
 function farmTick(dt,now){const F=farmer;if(!F)return;const g=F.f.g;
  if(!farmOpen()){g.visible=false;F.bub.style.opacity=0;return}g.visible=true;
@@ -893,7 +925,7 @@ function tick(now){const raw=(now-last)/1000,dt=Math.min(.05,raw);last=now;
   if(d<.15){n.tgt=null;n.wait=1.5+Math.random()*4;if(n.g.position.z<1.8)n.g.rotation.y=Math.PI}else{const s=1.3;n.g.position.x+=dx/d*s*dt;n.g.position.z+=dz/d*s*dt;n.g.rotation.y=Math.atan2(dx,dz);animate(n,s,dt)}}
   n.say-=dt;if(n.say<0){n.bub.textContent=SAYS[Math.floor(Math.random()*SAYS.length)];n.sayOn=3;n.say=9+Math.random()*10}
   if(n.sayOn>0)n.sayOn-=dt;const vis=place(n.bub,n.g,2.05);n.bub.style.opacity=n.sayOn>0&&vis&&!modalOpen?1:0});
- spin.forEach(s=>s.rotation.y+=dt*.8);banners.forEach((b,i)=>{b.rotation.x=Math.sin(now/700+i)*.06});steam.forEach((p,k)=>{p.position.y+=dt*.25;if(p.position.y>Y+1.1)p.position.y=Y+.4;p.material.opacity=.35});farmTick(dt,now);festTick(dt,now);
+ spin.forEach(s=>s.rotation.y+=dt*.8);banners.forEach((b,i)=>{b.rotation.x=Math.sin(now/700+i)*.06});steam.forEach((p,k)=>{p.position.y+=dt*.25;if(p.position.y>Y+1.1)p.position.y=Y+.4;p.material.opacity=.35});farmTick(dt,now);henTick(dt);festTick(dt,now);
  mists.forEach((m,i)=>{m.position.x+=dt*(.3+i*.05);if(m.position.x>50)m.position.x=-50});
  // 镜头
  const portrait=cam.aspect<.9,k=portrait?1.3:1;
