@@ -161,9 +161,9 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226y"></script>
+<script src="config.js?v=20261226z"></script>
 <script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226y';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261226z';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 </script>
@@ -517,7 +517,7 @@ function charInstance(ch,pet,leash){const k=playerKey(ch),src=k&&GLB[k];if(!src)
  const m=sk?(THREE.SkeletonUtils?THREE.SkeletonUtils.clone(src):null):src.clone(true);if(!m)return null;if(MODELS[k].toon)toonify(m);
   const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);
  let pa=null,roam=null;if(pet&&GLB.dog&&THREE.SkeletonUtils){const d=THREE.SkeletonUtils.clone(GLB.dog);toonify(d);const h=new THREE.Group();
-  h.add(d);roam=newPet(h,!!leash);roam.hands=['forearm_L','forearm_R'].map(n=>m.getObjectByName(n)).filter(Boolean);roam.handLen=MODELS[k].handLen||.24
+  h.add(d);roam=newPet(h,!!leash);roam.hands=['forearm_L'].map(n=>m.getObjectByName(n)).filter(Boolean);roam.arm=['uparm_L','forearm_L'].map(n=>m.getObjectByName(n)).filter(Boolean);/* 牵绳固定用这一只手 */roam.handLen=MODELS[k].handLen||.24
   const mx=new THREE.AnimationMixer(d),cl=GLBA.dog||[],acts={};cl.forEach(c=>{acts[c.name]=mx.clipAction(c)});pa={mx,acts,walk:acts.Walk||null,idle:acts.Idle||null,cur:null};if(pa.idle){pa.idle.play();pa.cur=pa.idle}if(roam){roam.A=pa;roam.mesh=d;d.traverse(o=>{if(o.isMesh)o.userData.pet=roam})}}
  w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false}});
  let anim=null;if(sk){const mx=new THREE.AnimationMixer(m),cl=GLBA[k]||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};anim={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(anim.idle){anim.idle.play();anim.cur=anim.idle}}
@@ -528,6 +528,8 @@ function applyPlayerModel(){const k=playerKey(CHAR);if(!k||!GLB[k])return;const 
  P.model=inst.w;P.rigid=inst.rigid;P.anim=inst.anim;P.pa=inst.pa;P.charKey=CHAR+(PET?'+':'')+(LEASH?'L':'')}
 async function setPlayer(ch,pet,leash){if(!CHARS[ch])ch='girl';CHAR=ch;PET=!!pet;LEASH=!!leash;if(P.model&&P.charKey===CHAR+(PET?'+':'')+(LEASH?'L':''))return;
  await Promise.all([ensureModel(playerKey(ch)),PET?ensureModel('dog'):null]);applyPlayerModel()}
+/* 牵着绳的那只手：走路时不跟着大力摆，保持站着时的样子 */
+function leashArm(R,walking){if(!R||!R.leash||!R.arm||!R.arm.length)return;if(!walking||!R.hq){if(!walking)R.hq=R.arm.map(b=>b.quaternion.clone());return}R.arm.forEach((b,i)=>b.quaternion.slerp(R.hq[i],.8))}
 function petAnim(A,sp,dt){if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.7,sp/3.4)*1.1;A.mx.update(dt)}
 
 /* ===== 小狗（主人旁边的宠物）=====
@@ -584,8 +586,8 @@ function petTick(R,owner,ry,osp,dt,info){if(!R)return;const g=R.g,now=performanc
  let want=0;
  if(R.mode==='act'){R.actT-=dt;if(R.spin>0){const st=Math.min(R.spin,dt*7);g.rotation.y+=st;R.spin-=st}if(R.actT<=0){petBubble(R,'');R.mode='idle';R.wait=1+Math.random()*2;R.act=''}}
  else if(R.mode==='play'){R.playT+=dt;const a=R.pc.a+R.playT*3.2,r=.42,tx=R.pc.x+Math.cos(a)*r,tz=R.pc.z+Math.sin(a)*r;const vx=tx-g.position.x,vz=tz-g.position.z;g.position.x+=vx*Math.min(1,dt*8);g.position.z+=vz*Math.min(1,dt*8);g.rotation.y=Math.atan2(-Math.sin(a),Math.cos(a));want=2.2;if(R.playT>3.2){petAct(R,'Jump',0)}}
- else if(R.mode==='follow'){const side=(R.side=R.side||(Math.random()<.5?-1:1)),off=R.leash?.42:.75,bk=R.leash?.15:.45;R.t.set(owner.x+Math.cos(ry)*off*side-Math.sin(ry)*bk,0,owner.z-Math.sin(ry)*off*side-Math.cos(ry)*bk);if(d<(R.leash?.8:1.1)){R.mode='idle';R.wait=1.5+Math.random()*2.5}}
- else if(R.mode==='idle'){R.wait-=dt;if(R.wait<=0){const a=Math.random()*Math.PI*2,r=R.leash?.4+Math.random()*.4:.7+Math.random()*1.1;R.t.set(owner.x+Math.cos(a)*r,0,owner.z+Math.sin(a)*r);clampPos(R.t);R.mode='wander'}}
+ else if(R.mode==='follow'){const side=R.leash?1:(R.side=R.side||(Math.random()<.5?-1:1)),off=R.leash?.42:.75,bk=R.leash?.15:.45;R.t.set(owner.x+Math.cos(ry)*off*side-Math.sin(ry)*bk,0,owner.z-Math.sin(ry)*off*side-Math.cos(ry)*bk);if(d<(R.leash?.8:1.1)){R.mode='idle';R.wait=1.5+Math.random()*2.5}}
+ else if(R.mode==='idle'){R.wait-=dt;if(R.wait<=0){if(R.leash){const sd=.3+Math.random()*.35,fw=-.35+Math.random()*.7;R.t.set(owner.x+Math.cos(ry)*sd+Math.sin(ry)*fw,0,owner.z-Math.sin(ry)*sd+Math.cos(ry)*fw)}else{const a=Math.random()*Math.PI*2,r=.7+Math.random()*1.1;R.t.set(owner.x+Math.cos(a)*r,0,owner.z+Math.sin(a)*r)}clampPos(R.t);R.mode='wander'}}
  if(R.mode==='chase'){R.chaseT-=dt;const hp=R.hen.g.position,cx=hp.x-R.g.position.x,cz=hp.z-R.g.position.z,cd=Math.hypot(cx,cz)||1;R.t.set(hp.x-cx/cd*.45,0,hp.z-cz/cd*.45);if(cd<.6&&R.hen.mode==='flee')R.hen.t=Math.max(R.hen.t,.8);if(R.chaseT<=0){R.mode='follow';R.hen=null;petBubble(R,'');R.t.copy(owner)}}
  if(R.mode==='go'||R.mode==='follow'||R.mode==='wander'||R.mode==='chase'){if(R.mode==='chase'||inFarm(R.t.x,R.t.z)&&(R.mode==='follow'&&inFarm(owner.x,owner.z))||inAlley(R.t.x,R.t.z)&&(R.mode==='chase'||inAlley(owner.x,owner.z)))0;else clampPos(R.t);const tx=R.t.x-g.position.x,tz=R.t.z-g.position.z,td=Math.hypot(tx,tz);
   if(td<.08){if(R.mode==='go'){const e=R.goEnd;R.mode='idle';if(e==='sniff')petAct(R,'Sniff',2.6);else if(e==='beg'){g.rotation.y=Math.atan2(owner.x-g.position.x,owner.z-g.position.z);petAct(R,'Beg',5);petBubble(R,'🦴')}else if(e==='wait'){R.mode='wait';petClip(R,'Beg',true)}}else if(R.mode==='wander'){R.mode='idle';R.wait=2+Math.random()*4}}
@@ -606,7 +608,7 @@ function petAt(cx,cy){let best=null,bd=1e9;const v=new THREE.Vector3();for(const
 function petTap(R){if(!R||R.mode==='act')return;petBubble(R,'');if(Math.random()<.55)petAct(R,'Roll',0);else{petAct(R,'Jump',0);petBubble(R,'♥')}}
 /* 付款成功：自己的小狗转一圈 */
 function petCelebrate(){const R=P.roam;if(!R)return;petAct(R,'Jump',1.1);R.spin=Math.PI*2;petBubble(R,'♥')}
-function playerAnim(sp,dt){if(P.roam)petTick(P.roam,P.pos,P.g.rotation.y,sp,dt,{door:P.pending>=0&&P.target?P.pending:-1,shop:modalOpen&&cur>=0?cur:-1});else petAnim(P.pa,sp,dt);const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
+function playerAnim(sp,dt){if(P.roam)petTick(P.roam,P.pos,P.g.rotation.y,sp,dt,{door:P.pending>=0&&P.target?P.pending:-1,shop:modalOpen&&cur>=0?cur:-1});else petAnim(P.pa,sp,dt);const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt);leashArm(P.roam,sp>.05)}
 /* 每个摊位一种样式：开发者后台可以指定，没指定就按摊位号轮流 */
 const stallStyle=s=>STALL_STYLES.includes(s.model)?s.model:STALL_STYLES[(+s.no||0)%STALL_STYLES.length];
 const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式的模型档做好了，还没放上去 */
@@ -616,7 +618,7 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：登入的顾客用自己账号选的；没登入的人看网址 ?char=，再来是开发者后台的设定，再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl',LEASH=false;
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226y');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226y');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226y')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226z');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226z');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226z')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet&&!MODELS[k].hen)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
@@ -1273,7 +1275,7 @@ function liveTick(now,dt,sp){lagShow(now);if(!LIVE.ch)return;
   let df=r-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*14);
   const want=m?Math.max(1.2,sv||3.4):0;p.sp+=(want-p.sp)*Math.min(1,dt*10);const I=p.inst;if(!I)return;
   if(I.roam)petTick(I.roam,g.position,g.rotation.y,p.sp,dt,null);else petAnim(I.pa,p.sp>.3?p.sp:0,dt);
-  if(I.anim){const A=I.anim,w2=p.sp>.3?A.walk:A.idle;if(w2&&w2!==A.cur){w2.reset().play();if(A.cur)A.cur.crossFadeTo(w2,.2,false);A.cur=w2}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt)}
+  if(I.anim){const A=I.anim,w2=p.sp>.3?A.walk:A.idle;if(w2&&w2!==A.cur){w2.reset().play();if(A.cur)A.cur.crossFadeTo(w2,.2,false);A.cur=w2}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt);leashArm(I.roam,p.sp>.3)}
   else{p.ph+=dt*(p.sp>.3?9:0);const w=I.w,mvg=p.sp>.3;w.position.y=.92+Math.abs(Math.sin(p.ph))*(mvg?.05:0);w.rotation.z+=((mvg?Math.sin(p.ph)*.07:0)-w.rotation.z)*.25;w.rotation.x+=((mvg?.05:0)-w.rotation.x)*.2}})}
 
 /* ===== 启动 ===== */
