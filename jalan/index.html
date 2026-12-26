@@ -144,7 +144,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226g"></script>
+<script src="config.js?v=20261226h"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -412,7 +412,7 @@ function festNear(){let best=-1,bd=1.6;festBooths.forEach(b=>{const d=Math.hypot
 
 /* ===== 商家奖励：摊位装饰 ===== */
 function applyDecos(g,s){const d=new Set(s.decos||[]);if(!d.size||s.empty)return;
- if(d.has('flag')){const cs=['#e2384d','#ffd23f','#1d5fa8','#1fa855','#ff8a4a'];for(let k=0;k<9;k++){const t=new THREE.Mesh(new THREE.ConeGeometry(.1,.22,3),mat(cs[k%5]));t.rotation.x=Math.PI;t.position.set(-W/2+.25+k*(W-.5)/8,2.52,.97);g.add(t)}}
+ if(d.has('flag')&&!g.userData.model){const cs=['#e2384d','#ffd23f','#1d5fa8','#1fa855','#ff8a4a'];for(let k=0;k<9;k++){const t=new THREE.Mesh(new THREE.ConeGeometry(.1,.22,3),mat(cs[k%5]));t.rotation.x=Math.PI;t.position.set(-W/2+.25+k*(W-.5)/8,2.52,.97);g.add(t)}}
  if(d.has('lantern'))[-1,1].forEach(k=>{const l=ball(.17,glow('#e8322b',.7),k*(W/2+.02),2.2,.95,g,10);l.scale.y=1.2;cyl(.08,.08,.05,'#e0b13a',k*(W/2+.02),2.42,.95,g,8);cyl(.08,.08,.05,'#e0b13a',k*(W/2+.02),1.98,.95,g,8)});
  if(d.has('plant'))[-1,1].forEach(k=>{cyl(.17,.13,.32,'#a55a32',k*(W/2+.2),.16,1.0,g,8);ball(.24,'#3f8f52',k*(W/2+.2),.48,1.0,g,7);['#ff7aa8','#ffd23f','#ffffff'].forEach((c,j)=>ball(.05,c,k*(W/2+.2)+(j-1)*.12,.66,1.1,g,5))});
  const sgn=g.children.find(o=>o.userData.sign);const fr=d.has('gold')||d.has('neon');if(sgn&&fr)sgn.scale.multiplyScalar(.86);
@@ -480,24 +480,29 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  在 MODELS 登记模型档，打开小街时才在背景下载；下载失败或没登记，就继续用现在的造型。
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
-const MODELS={stall_cozy:{url:'models/stall_cozy.glb?v=2',stalls:[4],toon:true},chibi:{url:'models/chibi.glb?v=1',player:true,toon:true}};const GLB={};
+const STALL_STYLES=['puffy','scallop','stripe','canvas'];
+const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},chibi:{url:'models/chibi.glb?v=1',player:true,toon:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
 function toonify(root){const list=[];root.traverse(o=>{if(o.isMesh)list.push(o)});list.forEach(o=>{const m=o.material;const c=m.color?m.color.clone().convertLinearToSRGB():new THREE.Color('#ffffff');
- if(m.map)m.map.encoding=THREE.LinearEncoding;o.material=new THREE.MeshToonMaterial({color:c,map:m.map||null,gradientMap:TOONGRAD});
+ if(m.map)m.map.encoding=THREE.LinearEncoding;o.material=new THREE.MeshToonMaterial({color:c,map:m.map||null,gradientMap:TOONGRAD,vertexColors:!!m.vertexColors});
  const ol=new THREE.Mesh(o.geometry,OUTLINE);ol.castShadow=false;ol.receiveShadow=false;o.add(ol)})}
 /* 自己的人物换成模型：旧的方块人物藏起来，手脚换成模型的手脚，走路动画照用 */
 function applyPlayerModel(){if(!GLB.chibi||P.model)return;const m=glbClone('chibi');if(!m)return;const need=['LegL','LegR','ArmL','ArmR'].map(n=>m.getObjectByName(n));if(need.some(x=>!x))return;
  m.traverse(o=>{if(o.isMesh)o.receiveShadow=false});const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);P.g.children.forEach(c=>c.visible=false);P.g.add(w);P.g.children.splice(P.g.children.indexOf(w),1);P.g.children.unshift(w);
  P.model=w;P.L=need[0];P.R=need[1];P.LA=need[2];P.RA=need[3]}
-function stallModel(s){for(const k in MODELS){const o=MODELS[k];if(o.stalls&&o.stalls.includes(s.no)&&GLB[k]&&!s.empty)return glbClone(k)}return null}
+/* 每个摊位一种样式：开发者后台可以指定，没指定就按摊位号轮流 */
+const stallStyle=s=>STALL_STYLES.includes(s.model)?s.model:STALL_STYLES[(+s.no||0)%STALL_STYLES.length];
+const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式的模型档做好了，还没放上去 */
+function stallModel(s){if(!s.model&&!MODEL_STALLS.includes(+s.no))return null;const k='stall_'+stallStyle(s);if(!GLB[k])return null;const m=glbClone(k);const d=new Set(s.decos||[]);
+ const pr=m.getObjectByName('Props'),bu=m.getObjectByName('Bunting');if(pr)pr.visible=!s.empty;if(bu)bu.visible=d.has('flag')&&!s.empty;m.userData.hasBunting=!!bu;return m}
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
 async function loadModels(){const keys=Object.keys(MODELS);if(!keys.length)return 0;
- try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226g');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226g')}catch(_){return 0}
+ try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226h');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226h')}catch(_){return 0}
  const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
  await Promise.all(keys.map(k=>new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon)toonify(g.scene);GLB[k]=g.scene;done()},undefined,()=>done())}catch(_){done()}})));
- const n=Object.keys(GLB).length;applyPlayerModel();if(Object.keys(GLB).some(k=>MODELS[k].stalls)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
+ const n=Object.keys(GLB).length;applyPlayerModel();if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
 function glbClone(k){const m=GLB[k];if(!m)return null;const o=MODELS[k]||{},c=m.clone(true);if(o.scale)c.scale.setScalar(o.scale);if(o.y)c.position.y=o.y;if(o.ry)c.rotation.y=o.ry;return c}
 const glbProps=[];function placeProps(){glbProps.forEach(o=>scene.remove(o));glbProps.length=0;Object.keys(MODELS).forEach(k=>{const at=MODELS[k].at;if(!at)return;const c=glbClone(k);if(!c)return;c.position.set(at[0],at[1]+(MODELS[k].y||0),at[2]);scene.add(c);glbProps.push(c)})}
 
@@ -544,7 +549,8 @@ function buildShop(s,i){
  {const BY=M?2.3:1.86,BZ=M?1.0:.82;const hp=[],hc=[];for(let k=0;k<6;k++){const c=empty?'#c9c9c9':['#ffd37a','#ff8a8a','#ffd37a','#9fe0ff','#ffd37a','#b8f5a8'][k],x=-W/2+.35+k*(W-.7)/5;ball(.055,glow(c,empty?.2:1),x,BY,BZ,g,6);hp.push(x,BY,BZ+.02);const cc=new THREE.Color(c);hc.push(cc.r,cc.g,cc.b)}
   if(!empty){const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(hp,3));bg.setAttribute('color',new THREE.Float32BufferAttribute(hc,3));g.add(new THREE.Points(bg,nl(new THREE.PointsMaterial({size:.5,map:GLOWTEX,vertexColors:true,transparent:true,opacity:.6,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}),'opacity',.6)))}}
  const door=empty?null:back;
- if(!M)deco[s.kind](g,s);applyDecos(g,s);
+ if(!M)deco[s.kind](g,s);
+ g.userData.model=!!M;applyDecos(g,s);
  if(s.special){specialBoard(g,s);if(M){const b=banners[banners.length-1];b.position.set(0,.55,.8)}}
  g.traverse(o=>{if(o.isMesh)o.userData.shop=i});shopMeshes.push(g);
  doors.push({x:SHOPX[i],z:1.3,door});
@@ -960,14 +966,15 @@ const KIND={grocery:'grocery',print:'print',toys:'mimodo',flower:'flower',gift:'
 function rentShop(no){return {id:'rent'+no,no,name:'开放进驻',empty:true,tag:no+' 号摊位 · 等你来开店',color:'#5f6b75',sign:'#ffffff',signInk:'#e2384d',wall:'#d9dde0',roof:'#6f7b84',aw:['#8a959c','#d9dde0'],kind:'empty',keeper:null,greet:''}}
 function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a4f',dark=m.sign_style==='dark',kind=KIND[m.decor]||'gift';
  return {id:m.id,no,name:m.name,tag:m.tag||'',color:c,sign:dark?c:tint(c,.86),signInk:dark?'#ffffff':c,wall:tint(c,.88),roof:c,aw:[c,'#ffffff'],kind,wa:m.whatsapp||'',
-  db:true,special:m.special||'',decos:Array.isArray(m.decos)?m.decos:[],coll:kind==='mimodo'&&String(m.name).toLowerCase()==='mimodo',keeper:{shirt:c,hair:'#2b2018'},greet:m.greet||'欢迎光临！',
+  db:true,model:m.stall_model||'',special:m.special||'',decos:Array.isArray(m.decos)?m.decos:[],coll:kind==='mimodo'&&String(m.name).toLowerCase()==='mimodo',keeper:{shirt:c,hair:'#2b2018'},greet:m.greet||'欢迎光临！',
   items:(m.products||[]).filter(p=>p.active!==false&&!p.draft&&(p.kind==='preorder'||p.stock==null||p.stock>0)).sort((a,b)=>a.sort-b.sort).map(p=>({id:p.id,n:p.name,d:p.descr||'',p:p.price==null?null:+p.price,pre:p.kind==='preorder',lead:p.lead_days||null,shot:p.shot_at||null,stock:p.kind==='preorder'||p.stock==null?null:+p.stock,photo:/^https:\/\/[a-z0-9]+\.supabase\.co\//.test(p.photo_url||'')?p.photo_url:'',ic:KIC[kind]})),
   faqs:(m.faqs||[]).slice().sort((a,b)=>a.sort-b.sort).map(f=>({q:f.q,a:f.a}))}}
 let dbWhy='';
 async function loadDb(){if(!CFG.url||!CFG.key)return null;if(!window.supabase){dbWhy='资料库程式没有载入';return null}
  return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>{dbWhy=dbWhy||'资料库回应太慢';r(null)},10000))])}
 async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:false}});
-  let {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no');
+  let {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,stall_model,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no');
+  if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no'));
