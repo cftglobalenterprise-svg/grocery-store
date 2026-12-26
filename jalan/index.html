@@ -161,7 +161,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226n"></script>
+<script src="config.js?v=20261226p"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -512,19 +512,34 @@ function charInstance(ch,pet){const k=playerKey(ch),src=k&&GLB[k];if(!src)return
  const m=sk?(THREE.SkeletonUtils?THREE.SkeletonUtils.clone(src):null):src.clone(true);if(!m)return null;if(MODELS[k].toon)toonify(m);
  const dog=m.getObjectByName('Dog'),lea=m.getObjectByName('Leash');if(dog)dog.visible=!!pet&&!GLB.dog;if(lea)lea.visible=!!pet;
  const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);
- let pa=null;if(pet&&GLB.dog&&THREE.SkeletonUtils){const d=THREE.SkeletonUtils.clone(GLB.dog);toonify(d);const h=new THREE.Group();if(!dog)h.position.set(.32,0,.05);h.position.y=-.92;h.add(d);w.add(h);
+ let pa=null,roam=null;if(pet&&GLB.dog&&THREE.SkeletonUtils){const d=THREE.SkeletonUtils.clone(GLB.dog);toonify(d);const h=new THREE.Group();
+  if(dog){h.position.y=-.92;h.add(d);w.add(h)}/* 女孩的小狗有狗绳，跟着她走 */
+  else{d.position.set(-.525,0,-.64);h.add(d);roam={g:h,v:new THREE.Vector3(),t:new THREE.Vector3(),mode:'idle',wait:1+Math.random()*2,lag:0,sp:0,on:false}}/* 没狗绳的小狗自己走来走去 */
   const mx=new THREE.AnimationMixer(d),cl=GLBA.dog||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};pa={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(pa.idle){pa.idle.play();pa.cur=pa.idle}}
  w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false}});
  let anim=null;if(sk){const mx=new THREE.AnimationMixer(m),cl=GLBA[k]||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};anim={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(anim.idle){anim.idle.play();anim.cur=anim.idle}}
- return {w,anim,pa,rigid:!!MODELS[k].rigid}}
+ return {w,anim,pa,roam,rigid:!!MODELS[k].rigid}}
 /* 自己的人物换成模型：旧的方块人物藏起来，走路动画照用 */
 function applyPlayerModel(){const k=playerKey(CHAR);if(!k||!GLB[k])return;const inst=charInstance(CHAR,PET);if(!inst)return;
- if(P.model)P.g.remove(P.model);P.g.children.forEach(c=>c.visible=false);P.g.add(inst.w);P.g.children.splice(P.g.children.indexOf(inst.w),1);P.g.children.unshift(inst.w);
+ if(P.model)P.g.remove(P.model);if(P.roam)scene.remove(P.roam.g);P.roam=inst.roam;P.g.children.forEach(c=>c.visible=false);P.g.add(inst.w);P.g.children.splice(P.g.children.indexOf(inst.w),1);P.g.children.unshift(inst.w);
  P.model=inst.w;P.rigid=inst.rigid;P.anim=inst.anim;P.pa=inst.pa;P.charKey=CHAR+(PET?'+':'')}
 async function setPlayer(ch,pet){if(!CHARS[ch])ch='girl';CHAR=ch;PET=!!pet;if(P.model&&P.charKey===CHAR+(PET?'+':''))return;
  await Promise.all([ensureModel(playerKey(ch)),PET?ensureModel('dog'):null]);applyPlayerModel()}
 function petAnim(A,sp,dt){if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.7,sp/3.4)*1.1;A.mx.update(dt)}
-function playerAnim(sp,dt){petAnim(P.pa,sp,dt);const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
+/* 小狗自己逛：主人站着时在旁边走走停停，主人走远了过一下才追上去 */
+function roamTick(R,A,owner,ry,dt){if(!R)return;const g=R.g;if(!R.on){R.on=true;g.position.set(owner.x+.7,owner.y,owner.z+.3);scene.add(g)}
+ const dx=owner.x-g.position.x,dz=owner.z-g.position.z,d=Math.hypot(dx,dz);
+ if(d>9){g.position.set(owner.x+.7,owner.y,owner.z+.3);R.mode='idle';R.wait=1}
+ if(R.mode!=='follow'&&d>2.3){R.lag+=dt;if(R.lag>(R.lagMax||(R.lagMax=.3+Math.random()*1.1))){R.mode='follow';R.lag=0;R.lagMax=0}}
+ if(R.mode==='follow'){const side=(R.side=R.side||(Math.random()<.5?-1:1));R.t.set(owner.x+Math.cos(ry)*.75*side-Math.sin(ry)*.5,0,owner.z-Math.sin(ry)*.75*side-Math.cos(ry)*.5);if(d<1.1){R.mode='idle';R.wait=1.5+Math.random()*2.5;R.side=0}}
+ else if(R.mode==='idle'){R.wait-=dt;if(R.wait<=0){const a=Math.random()*Math.PI*2,r=.7+Math.random()*1.1;R.t.set(owner.x+Math.cos(a)*r,0,owner.z+Math.sin(a)*r);clampPos(R.t);R.mode='wander'}}
+ let want=0;if(R.mode!=='idle'){clampPos(R.t);const tx=R.t.x-g.position.x,tz=R.t.z-g.position.z,td=Math.hypot(tx,tz);
+  if(R.mode==='wander'&&td<.08){R.mode='idle';R.wait=2+Math.random()*4}
+  else{want=R.mode==='follow'?Math.min(4.6,1.2+d*1.3):1.1;const st=Math.min(td,want*dt);g.position.x+=tx/td*st;g.position.z+=tz/td*st;
+   let df=Math.atan2(tx,tz)-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*9)}}
+ R.sp+=(want-R.sp)*Math.min(1,dt*6);g.position.y+=(heightAt(g.position.x,g.position.z)-g.position.y)*Math.min(1,dt*10);
+ petAnim(A,R.sp>.15?R.sp*1.6:0,dt)}
+function playerAnim(sp,dt){if(P.roam)roamTick(P.roam,P.pa,P.pos,P.g.rotation.y,dt);else petAnim(P.pa,sp,dt);const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
 /* 每个摊位一种样式：开发者后台可以指定，没指定就按摊位号轮流 */
 const stallStyle=s=>STALL_STYLES.includes(s.model)?s.model:STALL_STYLES[(+s.no||0)%STALL_STYLES.length];
 const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式的模型档做好了，还没放上去 */
@@ -534,7 +549,7 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：网址 ?char=alex 优先；登入的顾客用自己选的；没登入用开发者后台的设定；再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226n');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226n');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226n')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226p');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226p');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226p')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
@@ -1086,6 +1101,7 @@ sheet.addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if
   b.disabled=true;try{await saveProfile({player_char:ACC.draft.c,pet:ACC.draft.p});setPlayer(ACC.draft.c,ACC.draft.p);ACC.draft=null;openMe('me')}catch(er){b.disabled=false;$('meMsg').textContent=er.message||String(er)}return}
  if(m==='toPick'){ACC.draft=null;openMe('pick');return}
  if(m==='toInfo'){openMe('info');return}
+ if(m==='takeback'){LIVE.away=false;LIVE.t0=Date.now();liveHi();LIVE.sent=0;closeSheet();return}
  if(m==='forgot'){ACC.view='forgot';renderMe();return}
  if(m==='toLogin'){ACC.view='login';ACC.msg='';renderMe();return}
  if(m==='toMe'){ACC.draft=null;openMe('me');return}
@@ -1109,28 +1125,36 @@ function afterAcct(){if(ACC.back){const bk=ACC.back;ACC.back=null;cur=bk.cur;tab
 $('meBtn').onclick=()=>openMe();
 
 /* ===== 街上的其他人：登入的人会把位置传给大家（Supabase Realtime，不存进资料库） ===== */
-const LIVE={id:Math.random().toString(36).slice(2,10),ch:null,ok:false,peers:new Map(),sent:0,lx:0,lz:0,lr:0,lm:-1};
+const LIVE={t0:Date.now(),away:false,id:Math.random().toString(36).slice(2,10),ch:null,ok:false,peers:new Map(),sent:0,lx:0,lz:0,lr:0,lm:-1};
 function liveStart(){if(!sb||LIVE.ch)return;try{LIVE.ch=sb.channel(/[?&]livetest=1/.test(location.search)?'street-live-test':'street-live',{config:{broadcast:{self:false}}});
- LIVE.ch.on('broadcast',{event:'p'},({payload})=>livePeer(payload)).on('broadcast',{event:'bye'},({payload})=>liveDrop(payload&&payload.id)).on('broadcast',{event:'hi'},()=>{LIVE.sent=0})
-  .subscribe(st=>{LIVE.ok=st==='SUBSCRIBED';if(LIVE.ok){LIVE.ch.send({type:'broadcast',event:'hi',payload:{}});LIVE.sent=0}});
- addEventListener('pagehide',()=>{if(LIVE.ok&&liveMe())LIVE.ch.send({type:'broadcast',event:'bye',payload:{id:LIVE.id}})})}catch(_){}}
-const liveMe=()=>!!(ACC.user&&ACC.prof);
-function liveSelf(){LIVE.sent=0;if(!liveMe()&&LIVE.ok)LIVE.ch.send({type:'broadcast',event:'bye',payload:{id:LIVE.id}})}
+ LIVE.ch.on('broadcast',{event:'p'},({payload})=>livePeer(payload)).on('broadcast',{event:'bye'},({payload})=>{if(!payload)return;const k=payload.a?'a:'+String(payload.a).slice(0,16):payload.id;const p=LIVE.peers.get(k);if(p&&(!payload.a||p.dev===payload.id||!p.dev))liveDrop(k)}).on('broadcast',{event:'hi'},({payload})=>{LIVE.sent=0;liveSame(payload)})
+  .subscribe(st=>{LIVE.ok=st==='SUBSCRIBED';if(LIVE.ok){liveHi();LIVE.sent=0}});
+ addEventListener('pagehide',()=>{if(LIVE.ok&&liveMe())LIVE.ch.send({type:'broadcast',event:'bye',payload:{id:LIVE.id,a:acctKey()}})})}catch(_){}}
+const liveMe=()=>!!(ACC.user&&ACC.prof)&&!LIVE.away;
+/* 同一个账号只当一个人：账号用短码代表（不传真的账号编号） */
+function acctKey(){if(!ACC.user)return '';let h=5381;const t=String(ACC.user.id);for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)}
+function liveHi(){if(LIVE.ok)LIVE.ch.send({type:'broadcast',event:'hi',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0}})}
+/* 同一个账号在另一部手机进来：比较谁比较新，新的那部接手人物 */
+function liveSame(d){if(!d||!d.a||d.id===LIVE.id||!ACC.user||d.a!==acctKey())return false;
+ if(!LIVE.away&&(+d.t0>LIVE.t0||(+d.t0===LIVE.t0&&d.id>LIVE.id))){LIVE.away=true;showAway()}
+ else if(!LIVE.away)liveHi();return true}
+function showAway(){cur=-8;openSheet(meHead('你的账号在另一部手机进入了小街','街上同一个账号只会有一个人物')+`<div class="sbody" id="sbody"><p>现在由另一部手机走你的人物，这部手机先暂停，别人在街上看不到这边。</p><button class="main" data-m="takeback">在这里继续</button></div>`)}
+function liveSelf(){LIVE.sent=0;if(liveMe())liveHi();else if(LIVE.ok)LIVE.ch.send({type:'broadcast',event:'bye',payload:{id:LIVE.id,a:acctKey()}})}
 function nameTag(t){const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');g.font='600 30px "Noto Sans SC",sans-serif';const w=Math.min(240,g.measureText(t).width+28);g.fillStyle='rgba(30,30,60,.78)';const x=(256-w)/2;g.beginPath();if(g.roundRect)g.roundRect(x,10,w,44,22);else g.rect(x,10,w,44);g.fill();g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(t,128,33);
  const tx=new THREE.CanvasTexture(c);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false}));s.scale.set(1.6,.4,1);s.position.y=2.05;s.renderOrder=5;return s}
-function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;const x=+d.x,z=+d.z,r=+d.r;if(!isFinite(x)||!isFinite(z)||!isFinite(r)||Math.abs(x)>400||Math.abs(z)>60)return;
+function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;if(liveSame(d))return;const pid=typeof d.a==='string'&&d.a?'a:'+d.a.slice(0,16):d.id;const x=+d.x,z=+d.z,r=+d.r;if(!isFinite(x)||!isFinite(z)||!isFinite(r)||Math.abs(x)>400||Math.abs(z)>60)return;
  const ch=CHARS[d.c]?d.c:'girl',pet=!!d.pet,name=String(d.n||'').slice(0,12)||'逛街的人',key=ch+(pet?'+':'')+name;
- let p=LIVE.peers.get(d.id);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,tx:x,tz:z,tr:r,t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(d.id,p)}
- p.tx=x;p.tz=z;p.tr=r;p.t=performance.now();
- if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(d.id))return;p.g.clear();const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
-function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);LIVE.peers.delete(id)}
+ let p=LIVE.peers.get(pid);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,tx:x,tz:z,tr:r,t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(pid,p)}
+ p.tx=x;p.tz=z;p.tr=r;p.t=performance.now();p.dev=d.id;
+ if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(pid))return;p.g.clear();if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
+function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);LIVE.peers.delete(id)}
 function liveTick(now,dt,sp){if(!LIVE.ch)return;
  if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.04||Math.abs(r-LIVE.lr)>.1;
-  if((mv&&now-LIVE.sent>300)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
+  if((mv&&now-LIVE.sent>300)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
  LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,dx=p.tx-g.position.x,dz=p.tz-g.position.z,d=Math.hypot(dx,dz);
   const k=Math.min(1,dt*6);if(d>6){g.position.x=p.tx;g.position.z=p.tz}else{g.position.x+=dx*k;g.position.z+=dz*k}
   g.position.y+=(heightAt(g.position.x,g.position.z)-g.position.y)*Math.min(1,dt*10);let df=p.tr-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*8);
-  const s=d>.05?Math.min(3.4,d*6):0;p.sp+=(s-p.sp)*Math.min(1,dt*5);const I=p.inst;if(!I)return;petAnim(I.pa,p.sp>.3?p.sp:0,dt);
+  const s=d>.05?Math.min(3.4,d*6):0;p.sp+=(s-p.sp)*Math.min(1,dt*5);const I=p.inst;if(!I)return;if(I.roam)roamTick(I.roam,I.pa,g.position,g.rotation.y,dt);else petAnim(I.pa,p.sp>.3?p.sp:0,dt);
   if(I.anim){const A=I.anim,want=p.sp>.3?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt)}
   else{p.ph+=dt*(p.sp>.3?9:0);const w=I.w,mvg=p.sp>.3;w.position.y=.92+Math.abs(Math.sin(p.ph))*(mvg?.05:0);w.rotation.z+=((mvg?Math.sin(p.ph)*.07:0)-w.rotation.z)*.25;w.rotation.x+=((mvg?.05:0)-w.rotation.x)*.2}})}
 
