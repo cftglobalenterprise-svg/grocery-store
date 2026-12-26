@@ -161,9 +161,9 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226t"></script>
+<script src="config.js?v=20261226u"></script>
 <script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226t';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261226u';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 </script>
@@ -554,7 +554,7 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：登入的顾客用自己账号选的；没登入的人看网址 ?char=，再来是开发者后台的设定，再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226t');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226t');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226t')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226u');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226u');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226u')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
@@ -1150,13 +1150,14 @@ function nameTag(t){const c=document.createElement('canvas');c.width=256;c.heigh
 function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;if(liveSame(d))return;const pid=typeof d.a==='string'&&d.a?'a:'+d.a.slice(0,16):d.id;const x=+d.x,z=+d.z,r=+d.r;if(!isFinite(x)||!isFinite(z)||!isFinite(r)||Math.abs(x)>400||Math.abs(z)>60)return;
  const ch=CHARS[d.c]?d.c:'girl',pet=!!d.pet,name=String(d.n||'').slice(0,12)||'逛街的人',key=ch+(pet?'+':'')+name;
  let p=LIVE.peers.get(pid);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,buf:[],t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(pid,p)}
- {const now=performance.now(),B=p.buf,L=B[B.length-1];
+ {const now0=performance.now(),B=p.buf,L=B[B.length-1];let now=now0;
+  if(isFinite(+d.ts)&&d.ts>0){const off=now0-d.ts;if(p.off==null||off<p.off||p.dev!==d.id)p.off=off;else p.off+=(off-p.off)*.002;now=Math.min(now0,+d.ts+p.off);p.jit=Math.max(now0-now,(p.jit||0)*.995);if(L&&now<=L.t)now=L.t+1}
   if(L&&(now-L.t>LIVE_SEND*2.5||Math.hypot(x-L.x,z-L.z)>6)){if(Math.hypot(x-L.x,z-L.z)>6)B.length=0;else B.push({t:now-LIVE_SEND,x:L.x,z:L.z,r:L.r,m:L.m,s:L.s})}
   B.push({t:now,x,z,r,m:d.m===undefined?(L&&Math.hypot(x-L.x,z-L.z)>.03?1:0):(+d.m?1:0),s:+d.s||(d.m===undefined?3.4:0)});if(B.length>12)B.splice(0,B.length-12);p.t=now;p.dev=d.id}
  if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(pid))return;p.g.clear();if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
 function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);LIVE.peers.delete(id)}
 /* 别人的人物：收到的位置先存起来，画面慢 0.22 秒按时间平均走过去，所以走路不会一顿一顿或飘来飘去 */
-const LIVE_SEND=130,LIVE_DELAY=170;
+const LIVE_SEND=130,LIVE_DELAY=200;
 /* 网址加 ?lag=1：左上角显示到对方手机来回要多久、这部手机每秒画几张，用来查延迟 */
 const LAG={on:typeof location!=='undefined'&&/[?&]lag=1/.test(location.search||''),rtt:[],fr:0,fps:0,t:0,el:null};
 function lagShow(now){if(!LAG.on)return;LAG.fr++;if(now-LAG.t<1000)return;LAG.fps=Math.round(LAG.fr*1000/(now-LAG.t));LAG.fr=0;LAG.t=now;
@@ -1167,9 +1168,8 @@ function lagShow(now){if(!LAG.on)return;LAG.fr++;if(now-LAG.t<1000)return;LAG.fp
 function liveTick(now,dt,sp){lagShow(now);if(!LIVE.ch)return;
  if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,moving=sp>.05,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.03||Math.abs(r-LIVE.lr)>.08,chg=moving!==LIVE.lm;
   if(chg||(mv&&now-LIVE.sent>LIVE_SEND)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.lm=moving;
-   LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),m:moving?1:0,s:+sp.toFixed(1),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
- const rt=now-LIVE_DELAY;
- LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,B=p.buf;if(!B||!B.length)return;
+   LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,ts:Math.round(now),x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),m:moving?1:0,s:+sp.toFixed(1),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
+ LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,B=p.buf;if(!B||!B.length)return;const rt=now-Math.min(700,Math.max(LIVE_DELAY,(p.jit||0)+100));
   while(B.length>2&&B[1].t<=rt)B.shift();
   let x,z,r,m,sv;const a=B[0],b=B[1];
   if(b&&rt>=a.t){const f=Math.min(1,(rt-a.t)/Math.max(1,b.t-a.t));x=a.x+(b.x-a.x)*f;z=a.z+(b.z-a.z)*f;let dr=b.r-a.r;dr=Math.atan2(Math.sin(dr),Math.cos(dr));r=a.r+dr*f;m=f<1?(a.m||b.m):b.m;sv=b.s||a.s}
