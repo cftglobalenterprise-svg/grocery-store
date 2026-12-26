@@ -144,7 +144,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226f"></script>
+<script src="config.js?v=20261226g"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -480,20 +480,24 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  在 MODELS 登记模型档，打开小街时才在背景下载；下载失败或没登记，就继续用现在的造型。
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
-const MODELS={stall_cozy:{url:'models/stall_cozy.glb?v=2',stalls:[4],toon:true}};const GLB={};
+const MODELS={stall_cozy:{url:'models/stall_cozy.glb?v=2',stalls:[4],toon:true},chibi:{url:'models/chibi.glb?v=1',player:true,toon:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
 function toonify(root){const list=[];root.traverse(o=>{if(o.isMesh)list.push(o)});list.forEach(o=>{const m=o.material;const c=m.color?m.color.clone().convertLinearToSRGB():new THREE.Color('#ffffff');
  if(m.map)m.map.encoding=THREE.LinearEncoding;o.material=new THREE.MeshToonMaterial({color:c,map:m.map||null,gradientMap:TOONGRAD});
  const ol=new THREE.Mesh(o.geometry,OUTLINE);ol.castShadow=false;ol.receiveShadow=false;o.add(ol)})}
+/* 自己的人物换成模型：旧的方块人物藏起来，手脚换成模型的手脚，走路动画照用 */
+function applyPlayerModel(){if(!GLB.chibi||P.model)return;const m=glbClone('chibi');if(!m)return;const need=['LegL','LegR','ArmL','ArmR'].map(n=>m.getObjectByName(n));if(need.some(x=>!x))return;
+ m.traverse(o=>{if(o.isMesh)o.receiveShadow=false});const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);P.g.children.forEach(c=>c.visible=false);P.g.add(w);P.g.children.splice(P.g.children.indexOf(w),1);P.g.children.unshift(w);
+ P.model=w;P.L=need[0];P.R=need[1];P.LA=need[2];P.RA=need[3]}
 function stallModel(s){for(const k in MODELS){const o=MODELS[k];if(o.stalls&&o.stalls.includes(s.no)&&GLB[k]&&!s.empty)return glbClone(k)}return null}
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
 async function loadModels(){const keys=Object.keys(MODELS);if(!keys.length)return 0;
- try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226f');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226f')}catch(_){return 0}
+ try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226g');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226g')}catch(_){return 0}
  const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
  await Promise.all(keys.map(k=>new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon)toonify(g.scene);GLB[k]=g.scene;done()},undefined,()=>done())}catch(_){done()}})));
- const n=Object.keys(GLB).length;if(n){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
+ const n=Object.keys(GLB).length;applyPlayerModel();if(Object.keys(GLB).some(k=>MODELS[k].stalls)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
 function glbClone(k){const m=GLB[k];if(!m)return null;const o=MODELS[k]||{},c=m.clone(true);if(o.scale)c.scale.setScalar(o.scale);if(o.y)c.position.y=o.y;if(o.ry)c.rotation.y=o.ry;return c}
 const glbProps=[];function placeProps(){glbProps.forEach(o=>scene.remove(o));glbProps.length=0;Object.keys(MODELS).forEach(k=>{const at=MODELS[k].at;if(!at)return;const c=glbClone(k);if(!c)return;c.position.set(at[0],at[1]+(MODELS[k].y||0),at[2]);scene.add(c);glbProps.push(c)})}
 
