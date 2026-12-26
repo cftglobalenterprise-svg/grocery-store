@@ -161,7 +161,12 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226q"></script>
+<script src="config.js?v=20261226r"></script>
+<script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
+(function(){var BUILD='20261226r';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+ if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
+ if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
+</script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -549,7 +554,7 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：网址 ?char=alex 优先；登入的顾客用自己选的；没登入用开发者后台的设定；再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226q');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226q');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226q')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226r');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226r');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226r')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
