@@ -121,6 +121,22 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 :root[data-theme=dark] .help h2{color:#7fd3a8}
 .help ol{padding-left:22px;margin:8px 0}.help li{margin:6px 0}
 @media (prefers-reduced-motion:reduce){#enter{animation:none}.sheet{animation:none}}
+.hbtn.on{background:#3b3f8f;color:#fff}
+.chipbtn{display:inline-block;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;margin:10px 0 0}
+.meform .main{margin-top:14px}.meform textarea,#meAddr{width:100%;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--soft);color:var(--ink)}
+.chargrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.charc{border:2px solid var(--line);background:var(--soft);border-radius:18px;padding:10px 8px 12px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--ink);font:inherit}
+.charc img{width:100%;aspect-ratio:3/4;object-fit:contain}.charc.on{border-color:#3b3f8f;box-shadow:0 0 0 3px rgba(59,63,143,.25)}
+.petrow{display:flex;align-items:center;gap:10px;margin:14px 2px 0;font-size:16px}.petrow input{width:22px;height:22px}
+.mecard{background:var(--soft);border-radius:16px;padding:12px 14px;margin-bottom:12px}
+.mehd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.mehd b{font-size:16px}.mehd small{color:var(--mute)}
+.lnk{border:0;background:none;color:#3b3f8f;font:inherit;font-weight:700;padding:6px 0;min-height:36px}
+.orow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}.orow:first-of-type{border-top:0}
+.orow .tx{flex:1;min-width:0}.orow .tx b{display:block}.orow .tx small{display:block;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.orow .am{font-weight:700;white-space:nowrap}
+.ost{flex-shrink:0;font-size:12px;font-weight:700;border-radius:10px;padding:3px 8px;background:#e6e8f5;color:#3c4681}.ost.new{background:#fff1c9;color:#8a6400}.ost.done{background:#d9f2e3;color:#1e6b43}.ost.cancelled{background:#fde4e7;color:#b0213a}
+.mechar{display:flex;align-items:center;gap:12px}.mechar img{width:64px;height:84px;object-fit:contain}.mechar small{display:block;color:var(--mute)}
+.kv{margin:4px 0;display:flex;gap:10px}.kv span{color:var(--mute);min-width:3em}
+.pts{font-size:30px;font-weight:700;margin:0}.pts small{font-size:14px;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -132,6 +148,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
  <div class="sp"></div>
  <button class="hbtn" id="bagBtn" aria-label="购物袋">袋子<span class="n" id="bagN" hidden>0</span></button>
  <button class="hbtn" id="listBtn">快速买</button>
+ <button class="hbtn" id="meBtn" aria-label="我的账号">我</button>
  <button class="hbtn" id="helpBtn" aria-label="玩法">?</button>
 </div>
 <button id="huntBtn" class="huntpill" hidden>寻宝 0/5</button>
@@ -144,7 +161,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226k"></script>
+<script src="config.js?v=20261226m"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -481,19 +498,30 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
 const STALL_STYLES=['puffy','scallop','stripe','canvas'];
-const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=3',player:'girl',toon:true,rigid:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true}};const GLB={};
+const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=4',player:'girl',toon:true,rigid:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
 function toonify(root){const list=[];root.traverse(o=>{if(o.isMesh)list.push(o)});list.forEach(o=>{const m=o.material;const c=m.color?m.color.clone().convertLinearToSRGB():new THREE.Color('#ffffff');
  if(m.map)m.map.encoding=THREE.LinearEncoding;o.material=new THREE.MeshToonMaterial({color:c,map:m.map||null,gradientMap:TOONGRAD,vertexColors:!!m.vertexColors,skinning:!!o.isSkinnedMesh});
  let ol;if(o.isSkinnedMesh){const om=OUTLINE.clone();om.skinning=true;om.onBeforeCompile=OUTLINE.onBeforeCompile;ol=new THREE.SkinnedMesh(o.geometry,om);ol.bind(o.skeleton,o.bindMatrix);ol.frustumCulled=false;o.frustumCulled=false}else ol=new THREE.Mesh(o.geometry,OUTLINE);ol.castShadow=false;ol.receiveShadow=false;o.add(ol)})}
-/* 自己的人物换成模型：旧的方块人物藏起来，手脚换成模型的手脚，走路动画照用 */
-function applyPlayerModel(){const k=Object.keys(MODELS).find(k=>MODELS[k].player===CHAR&&GLB[k]);if(!k||P.model)return;const sk=!!MODELS[k].skinned;const m=sk?GLB[k]:glbClone(k);if(!m)return;const rigid=!!MODELS[k].rigid;
- const need=(rigid||sk)?null:['LegL','LegR','ArmL','ArmR'].map(n=>m.getObjectByName(n));if(need&&need.some(x=>!x))return;
- m.traverse(o=>{if(o.isMesh)o.receiveShadow=false});const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);P.g.children.forEach(c=>c.visible=false);P.g.add(w);P.g.children.splice(P.g.children.indexOf(w),1);P.g.children.unshift(w);
- P.model=w;P.rigid=rigid;if(need){P.L=need[0];P.R=need[1];P.LA=need[2];P.RA=need[3]}
- if(sk){const mx=new THREE.AnimationMixer(m),cl=GLBA[k]||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};P.anim={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(P.anim.idle){P.anim.idle.play();P.anim.cur=P.anim.idle}}}
+/* 人物：做一个人物的模型（自己和街上其他人都用这个） */
+const CHARS={girl:{name:'女孩和小狗',img:'img/char_girl.png?v=1',petName:'小狗'},alex:{name:'Alex',img:'img/char_alex.png?v=1',petName:'小狗'}};
+const playerKey=ch=>Object.keys(MODELS).find(k=>MODELS[k].player===ch);
+function charInstance(ch,pet){const k=playerKey(ch),src=k&&GLB[k];if(!src)return null;const sk=!!MODELS[k].skinned;
+ const m=sk?(THREE.SkeletonUtils?THREE.SkeletonUtils.clone(src):null):src.clone(true);if(!m)return null;if(MODELS[k].toon)toonify(m);
+ const dog=m.getObjectByName('Dog'),lea=m.getObjectByName('Leash');if(dog)dog.visible=!!pet;if(lea)lea.visible=!!pet;
+ const w=new THREE.Group();w.position.y=.92;m.position.y=-.92;w.add(m);
+ if(pet&&!dog&&GLB.girl){const d0=GLB.girl.getObjectByName('Dog');if(d0){const d=d0.clone(true);toonify(d);const h=new THREE.Group();h.position.set(.32,-.92,.05);h.add(d);w.add(h);w.userData.dog=h}}
+ w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false}});
+ let anim=null;if(sk){const mx=new THREE.AnimationMixer(m),cl=GLBA[k]||[],get=n=>{const c=cl.find(c=>c.name===n);return c?mx.clipAction(c):null};anim={mx,walk:get('Walk'),idle:get('Idle'),cur:null};if(anim.idle){anim.idle.play();anim.cur=anim.idle}}
+ return {w,anim,rigid:!!MODELS[k].rigid}}
+/* 自己的人物换成模型：旧的方块人物藏起来，走路动画照用 */
+function applyPlayerModel(){const k=playerKey(CHAR);if(!k||!GLB[k])return;const inst=charInstance(CHAR,PET);if(!inst)return;
+ if(P.model)P.g.remove(P.model);P.g.children.forEach(c=>c.visible=false);P.g.add(inst.w);P.g.children.splice(P.g.children.indexOf(inst.w),1);P.g.children.unshift(inst.w);
+ P.model=inst.w;P.rigid=inst.rigid;P.anim=inst.anim;P.charKey=CHAR+(PET?'+':'')}
+async function setPlayer(ch,pet){if(!CHARS[ch])ch='girl';CHAR=ch;PET=!!pet;if(P.model&&P.charKey===CHAR+(PET?'+':''))return;
+ await ensureModel(playerKey(ch));if(PET&&ch!=='girl')await ensureModel('girl');applyPlayerModel()}
 function playerAnim(sp,dt){const A=P.anim;if(!A)return;const want=sp>.05?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,sp/3.4)*1.2;A.mx.update(dt)}
 /* 每个摊位一种样式：开发者后台可以指定，没指定就按摊位号轮流 */
 const stallStyle=s=>STALL_STYLES.includes(s.model)?s.model:STALL_STYLES[(+s.no||0)%STALL_STYLES.length];
@@ -501,14 +529,15 @@ const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式
 function stallModel(s){if(!s.model&&!MODEL_STALLS.includes(+s.no))return null;const k='stall_'+stallStyle(s);if(!GLB[k])return null;const m=glbClone(k);const d=new Set(s.decos||[]);
  const pr=m.getObjectByName('Props'),bu=m.getObjectByName('Bunting');if(pr)pr.visible=!s.empty;if(bu)bu.visible=d.has('flag')&&!s.empty;m.userData.hasBunting=!!bu;return m}
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
-/* 人物：网址 ?char=alex 优先，没有就用开发者后台的设定，再没有就是女孩和小狗 */
-const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl';
-const GLBA={};
-async function loadModels(){const keys=Object.keys(MODELS).filter(k=>!MODELS[k].player||MODELS[k].player===CHAR);if(!keys.length)return 0;
- try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226k');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226k')}catch(_){return 0}
- const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
- await Promise.all(keys.map(k=>new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done()},undefined,()=>done())}catch(_){done()}})));
- const n=Object.keys(GLB).length;applyPlayerModel();if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
+/* 人物：网址 ?char=alex 优先；登入的顾客用自己选的；没登入用开发者后台的设定；再没有就是女孩和小狗 */
+const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
+const GLBA={},LOADING={};
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226m');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226m');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226m')}
+function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
+ return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
+  return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
+async function loadModels(){const keys=Object.keys(MODELS).filter(k=>!MODELS[k].player);await Promise.all(keys.map(ensureModel));
+ await setPlayer(CHAR,PET);const n=Object.keys(GLB).length;if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
 function glbClone(k){const m=GLB[k];if(!m)return null;const o=MODELS[k]||{},c=m.clone(true);if(o.scale)c.scale.setScalar(o.scale);if(o.y)c.position.y=o.y;if(o.ry)c.rotation.y=o.ry;return c}
 const glbProps=[];function placeProps(){glbProps.forEach(o=>scene.remove(o));glbProps.length=0;Object.keys(MODELS).forEach(k=>{const at=MODELS[k].at;if(!at)return;const c=glbClone(k);if(!c)return;c.position.set(at[0],at[1]+(MODELS[k].y||0),at[2]);scene.add(c);glbProps.push(c)})}
 
@@ -772,7 +801,7 @@ function tick(now){const raw=(now-last)/1000,dt=Math.min(.05,raw);last=now;
  else if(P.target){const dx=P.target.x-P.pos.x,dz=P.target.z-P.pos.z,d=Math.hypot(dx,dz);if(d<.12){if(P.path&&P.path.length){P.target=P.path.shift()}else{P.target=null;if(P.pending>=0){const i=P.pending;P.pending=-1;P.g.rotation.y=Math.PI;enterShop(i)}else if(P.pending===-2){P.pending=-1;openDiary(P.crop)}}}else{ix=dx/d;iz=dz/d}}
  const mag=Math.min(1,Math.hypot(ix,iz)),sp=modalOpen?0:3.4*mag;
  if(sp>0){const d=Math.hypot(ix,iz);tryMove(ix/d*sp*dt,iz/d*sp*dt);const want=Math.atan2(ix,iz);let diff=want-P.g.rotation.y;diff=Math.atan2(Math.sin(diff),Math.cos(diff));P.g.rotation.y+=diff*Math.min(1,dt*12)}
- animate(P,sp,dt);playerAnim(sp,dt);P.pos.y+=(heightAt(P.pos.x,P.pos.z)-P.pos.y)*Math.min(1,dt*10);
+ animate(P,sp,dt);playerAnim(sp,dt);liveTick(now,dt,sp);P.pos.y+=(heightAt(P.pos.x,P.pos.z)-P.pos.y)*Math.min(1,dt*10);
  ring.visible=!!P.target;if(P.target){ring.position.x=P.target.x;ring.position.z=P.target.z;ring.scale.setScalar(1+Math.sin(now/200)*.1)}
  // 店门
  near=-1;let nd=1.7;doors.forEach((d,i)=>{const dd=Math.hypot(d.x-P.pos.x,d.z-P.pos.z);if(d.door)d.door.material.emissiveIntensity=dd<1.7?.6+Math.sin(now/180)*.2:.35;if(dd<nd){nd=dd;near=i}});
@@ -849,11 +878,12 @@ function renderShop(){const s=SHOPS[cur],cart=cartOf(s.id),n=Object.values(cart)
  else if(tab==='ask'){const log=S.chats[s.id]||[];body=`<div class="chat" id="chat">${log.map(m=>`<div class="msg ${m.f}">${esc(m.t)}</div>`).join('')}</div>
   <div class="chips">${s.faqs.map((f,j)=>`<button data-a="q" data-i="${j}">${esc(f.q)}</button>`).join('')}</div>
   <form class="ask" id="askF"><input id="askIn" placeholder="问店家任何问题" autocomplete="off" enterkeyhint="send"><button>发送</button></form>`}
- else{const lines=s.items.filter(it=>cart[it.id]);const tot=lines.reduce((a,it)=>a+(it.p||0)*cart[it.id],0),talk=lines.some(it=>it.p==null);
+ else{if(ACC.prof){if(!S.cname)S.cname=ACC.prof.display_name||'';if(!S.ctel)S.ctel=ACC.prof.phone||''}const lines=s.items.filter(it=>cart[it.id]);const tot=lines.reduce((a,it)=>a+(it.p||0)*cart[it.id],0),talk=lines.some(it=>it.p==null);
   body=lines.length?`${lines.map(it=>`<div class="row"><span>${esc(it.n)} × ${cart[it.id]}</span><b>${it.p==null?'面谈':'RM'+it.p*cart[it.id]}</b></div>`).join('')}
   <div class="tot"><span>合计${talk?'（不含面谈项目）':''}</span><span>RM${tot}</span></div>
   <label class="l" for="noteIn">想跟店家说的话</label><textarea id="noteIn" rows="3" placeholder="例如：颜色、名字、取货日期、地址">${esc(S.notes[s.id]||'')}</textarea>
-  ${s.db?`<label class="l" for="cName">你的称呼</label><div class="ask2"><input id="cName" maxlength="40" autocomplete="name" value="${esc(S.cname||'')}" placeholder="例如：陈小姐"></div>
+  ${s.db&&!ACC.user?`<div class="ok" style="background:var(--soft)"><b style="font-size:16px">登入后就可以下单</b><p>逛街不用登入。下单要先登入，订单才会记在你的账号里，以后在「我」随时看得到。</p></div><button class="main" data-m="login">登入或注册</button>`
+  :s.db?`${ACC.prof&&ACC.prof.address&&!(S.notes[s.id]||'').includes(ACC.prof.address)?`<button class="chipbtn" data-m="addr">＋ 加上我的地址</button>`:''}<label class="l" for="cName">你的称呼</label><div class="ask2"><input id="cName" maxlength="40" autocomplete="name" value="${esc(S.cname||'')}" placeholder="例如：陈小姐"></div>
   <label class="l" for="cTel">电话 / WhatsApp（店家会联系你）</label><div class="ask2"><input id="cTel" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" value="${esc(S.ctel||'')}" placeholder="例如 0123456789"></div>
   <button class="main" data-a="order">下单给 ${esc(s.name)}</button><div id="ordOut"></div>`:`<button class="main wa" data-a="wa">用 WhatsApp 发订单给店家</button><div id="waOut"></div>`}`
   :`<div class="empty">袋子还是空的<br>去「看商品」挑一挑</div>`}
@@ -887,7 +917,7 @@ sheet.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retu
  if(a==='wa'){sendWA(s);return}
  if(a==='order'){placeOrder(s,b);return}
 });
-sheet.addEventListener('submit',e=>{e.preventDefault();const inp=$('askIn');const t=inp.value.trim();if(t){ask(SHOPS[cur],t)}});
+sheet.addEventListener('submit',e=>{e.preventDefault();const inp=$('askIn');if(!inp)return;const t=inp.value.trim();if(t){ask(SHOPS[cur],t)}});
 sheet.addEventListener('input',e=>{if(e.target.id==='noteIn'&&cur>=0)S.notes[SHOPS[cur].id]=e.target.value;if(e.target.id==='cName')S.cname=e.target.value;if(e.target.id==='cTel')S.ctel=e.target.value});
 let placing=false;
 async function placeOrder(s,b){if(placing)return;const out=$('ordOut'),tel=($('cTel').value||'').replace(/[^0-9+]/g,'');
@@ -898,9 +928,10 @@ async function placeOrder(s,b){if(placing)return;const out=$('ordOut'),tel=($('c
  placing=false;
  if(r.error||!r.data||!r.data.length){b.disabled=false;b.textContent='下单给 '+s.name;out.innerHTML='<p class="err">'+esc(r.error?r.error.message:'下单没有成功，请再试一次')+'</p>';return}
  const o=r.data[0],text=orderText(s)+'\n订单号 #'+o.order_no;
+ if(ACC.user&&ACC.prof&&(!ACC.prof.phone||!ACC.prof.display_name)){const pf=ACC.prof;saveProfile({display_name:pf.display_name||$('cName').value.trim(),phone:pf.phone||tel}).catch(()=>{})}
  savePast(s,lines.map(l=>({id:l.id,qty:l.qty,n:(s.items.find(x=>x.id===l.id)||{}).n||''})),o);const ol=o.order_token?orderLink(o.order_token):'';S.carts[s.id]={};S.notes[s.id]='';updBag();
  $('sbody').innerHTML=`<div class="ok"><b>订单已经送到 ${esc(s.name)}</b><p>订单号 #${esc(o.order_no)}${+o.order_total?'，合计约 RM'+esc(+o.order_total):''}${o.quote?'（有要报价的项目）':''}。店家会用你留的电话联系你。</p></div>
-  ${ol?`<div class="ok" style="background:var(--soft)"><b style="font-size:16px">你的订单链接</b><p>打开就看得到订单走到哪一步：已接单、打包、寄出、完成。这部手机的「快速买 → 我的订单」也找得到。</p><a class="main" style="display:grid;place-items:center;text-decoration:none" href="${esc(ol)}" target="_blank" rel="noopener">看我的订单</a><button class="main" style="background:var(--soft);color:var(--ink);border:1px solid var(--line,#ccc)" data-a="copyol" data-u="${esc(ol)}">复制链接</button><a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent('我在金马伦小街的订单 #'+o.order_no+'：'+ol)}" target="_blank" rel="noopener">用 WhatsApp 存给自己</a></div>`:''}
+  ${ol?`<div class="ok" style="background:var(--soft)"><b style="font-size:16px">你的订单链接</b><p>打开就看得到订单走到哪一步：已接单、打包、寄出、完成。${ACC.user?'在右上角「我」的订单记录也看得到。':'这部手机的「快速买 → 我的订单」也找得到。'}</p><a class="main" style="display:grid;place-items:center;text-decoration:none" href="${esc(ol)}" target="_blank" rel="noopener">看我的订单</a><button class="main" style="background:var(--soft);color:var(--ink);border:1px solid var(--line,#ccc)" data-a="copyol" data-u="${esc(ol)}">复制链接</button><a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent('我在金马伦小街的订单 #'+o.order_no+'：'+ol)}" target="_blank" rel="noopener">用 WhatsApp 存给自己</a></div>`:''}
   ${s.wa?`<a class="main wa" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${encodeURIComponent(s.wa)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">也用 WhatsApp 告诉店家</a>`:''}
   <button class="main" data-a="x" style="background:var(--soft);color:var(--ink)">继续逛</button>`;
  setTimeout(refresh,800)}
@@ -978,14 +1009,14 @@ function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a
 let dbWhy='';
 async function loadDb(){if(!CFG.url||!CFG.key)return null;if(!window.supabase){dbWhy='资料库程式没有载入';return null}
  return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>{dbWhy=dbWhy||'资料库回应太慢';r(null)},10000))])}
-async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:false}});
+async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,storageKey:'jalan-cust',autoRefreshToken:true,detectSessionInUrl:true}});
   let {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,stall_model,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no');
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no'));
   if(error||!data||!data.length){dbWhy=error?error.message:'没有摊位资料';return null}
-  try{const f=await sb.from('festival').select('*').eq('id',1).maybeSingle();if(!f.error&&f.data){const{day_minutes,time_mode,updated_at,player_char,...rest}=f.data;FESTCFG=rest;if(!URLCHAR&&player_char&&!P.model&&Object.values(MODELS).some(o=>o.player===player_char))CHAR=player_char;if(day_minutes)CLK={min:+day_minutes,mode:time_mode||'auto'}}}catch(_){}const out=data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no));dbWhy='';return out}catch(e){dbWhy=String(e&&e.message||e);return null}}
+  try{const f=await sb.from('festival').select('*').eq('id',1).maybeSingle();if(!f.error&&f.data){const{day_minutes,time_mode,updated_at,player_char,...rest}=f.data;FESTCFG=rest;if(!URLCHAR&&!ACC.prof&&player_char&&!P.model&&Object.values(MODELS).some(o=>o.player===player_char)){CHAR=player_char;PET=CHAR==='girl'}if(day_minutes)CLK={min:+day_minutes,mode:time_mode||'auto'}}}catch(_){}const out=data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no));dbWhy='';return out}catch(e){dbWhy=String(e&&e.message||e);return null}}
 function dbWarn(on){let el=$('dbWarn');if(!on){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='dbWarn';el.style.cssText='position:fixed;left:50%;top:max(70px,calc(env(safe-area-inset-top) + 64px));transform:translateX(-50%);z-index:30;max-width:92vw;background:#b3261e;color:#fff;padding:10px 14px;border-radius:12px;font:600 14px/1.4 system-ui,sans-serif;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.3)';document.body.appendChild(el)}
  el.innerHTML='连不上资料库，现在看到的是示范摊位，不是真的商家。<br><small style="font-weight:400">'+esc(dbWhy||'')+' · 正在重试…</small> <button style="margin-left:6px;border:0;border-radius:8px;padding:4px 10px;font:inherit;font-weight:700" onclick="location.reload()">刷新</button>'}
 let dbRetry=null;function dbFailed(){if(!CFG.url||!CFG.key)return;dbWarn(true);clearTimeout(dbRetry);dbRetry=setTimeout(async()=>{const d=await loadDb();if(d){subscribe();if(!modalOpen){dbWarn(false);lastJson=JSON.stringify(d)+JSON.stringify(FESTCFG);SHOPS=d;clearWorld();buildWorld()}else{pendingRefresh=true}}else dbFailed()},6000)}
@@ -996,9 +1027,103 @@ function buildWorld(){layout();SHOPS.forEach(buildShop);buildFarm();buildFest();
 async function refresh(){if(modalOpen){pendingRefresh=true;return}const d=await loadDb();if(!d)return;dbWarn(false);const j=JSON.stringify(d)+JSON.stringify(FESTCFG);if(j===lastJson)return;lastJson=j;SHOPS=d;clearWorld();buildWorld()}
 function subscribe(){if(!sb||window.__subd)return;window.__subd=1;sb.channel('street').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rt);rt=setTimeout(refresh,900)}).subscribe()}
 
+/* ===== 顾客账号：登入、选人物、我的主页 ===== */
+const ACC={user:null,prof:null,orders:null,view:'me',step:1,draft:null,back:null,authTab:'login',msg:'',err:false};
+const OSTN={new:'等店家接单',accepted:'已接单',packing:'打包中',shipped:'已寄出',delivered:'已送达',done:'已完成',cancelled:'已取消'};
+async function acctInit(){if(!sb||!sb.auth)return;try{const {data}=await sb.auth.getSession();ACC.user=data.session?data.session.user:null;if(ACC.user)await acctLoad()}catch(_){}
+ if(!window.__authsub&&sb.auth){window.__authsub=1;sb.auth.onAuthStateChange((ev,ss)=>{if(ev==='SIGNED_OUT'){ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf()}else if(ss&&ss.user&&(!ACC.user||ACC.user.id!==ss.user.id)){ACC.user=ss.user;acctLoad().then(()=>{if(modalOpen&&cur===-7)renderMe()})}})}
+ meBtnUpd()}
+async function acctLoad(){try{const r=await sb.from('customers').select('*').eq('id',ACC.user.id).maybeSingle();ACC.prof=r.error?null:r.data;ACC.noTable=!!(r.error&&/customers|relation|schema/i.test(r.error.message))}catch(_){ACC.prof=null}
+ if(ACC.prof&&!URLCHAR)setPlayer(ACC.prof.player_char,ACC.prof.pet);
+ try{const toks=pastOrders().map(o=>o.tok).filter(Boolean).slice(0,30);if(toks.length)sb.rpc('claim_orders',{toks}).then(()=>{},()=>{})}catch(_){}
+ meBtnUpd();liveSelf()}
+function meBtnUpd(){const b=$('meBtn');if(!b)return;const n=ACC.prof&&ACC.prof.display_name;b.textContent=ACC.user?(n?n.slice(0,4):'我'):'登入';b.classList.toggle('on',!!ACC.user)}
+async function saveProfile(ch){const p=Object.assign({display_name:'',phone:'',address:'',player_char:CHAR,pet:PET},ACC.prof||{},ch);
+ const r=await sb.rpc('customer_save',{p_name:p.display_name,p_phone:p.phone,p_address:p.address,p_char:p.player_char,p_pet:!!p.pet});if(r.error)throw r.error;
+ ACC.prof=Object.assign({},ACC.prof||{points:0},p,{phone:String(p.phone||'').replace(/[^0-9+]/g,'')});meBtnUpd();liveSelf();return ACC.prof}
+function openMe(view){cur=-7;ACC.view=view||(ACC.user?(ACC.prof?'me':'pick'):'login');if(ACC.view==='pick'&&!ACC.draft)ACC.draft={c:(ACC.prof&&ACC.prof.player_char)||CHAR,p:ACC.prof?ACC.prof.pet:PET};renderMe();if(ACC.view==='me')loadMyOrders()}
+function meHead(t,sub){return `<div class="shead" style="background:#3b3f8f"><button class="x" data-a="x" aria-label="关闭">×</button><h2>${esc(t)}</h2>${sub?`<p>${esc(sub)}</p>`:''}</div>`}
+function charCard(k,on){const c=CHARS[k];return `<button class="charc${on?' on':''}" data-m="pickc" data-c="${k}"><img src="${esc(c.img)}" alt="${esc(c.name)}"><b>${esc(c.name)}</b></button>`}
+function renderMe(){const v=ACC.view;let h='';
+ if(v==='login'){const su=ACC.authTab==='signup';
+  h=meHead('我的小街','登入后可以下单、选自己的人物、看订单记录')+`<div class="tabs"><button data-m="atab" data-k="login" class="${!su?'on':''}">登入</button><button data-m="atab" data-k="signup" class="${su?'on':''}">注册新账号</button></div>
+  <div class="sbody" id="sbody"><form id="meAuth" class="meform"><label class="l" for="meEm">邮箱</label><div class="ask2"><input id="meEm" type="email" autocomplete="email" required placeholder="例如 abc@gmail.com"></div>
+  <label class="l" for="mePw">密码${su?'（至少 6 位，自己记好）':''}</label><div class="ask2"><input id="mePw" type="password" minlength="6" required autocomplete="${su?'new-password':'current-password'}"></div>
+  <button class="main">${su?'注册':'登入'}</button></form><p class="${ACC.err?'err':'note'}" id="meMsg">${esc(ACC.msg||'')}</p>
+  <p class="note">逛街不用登入。下单要先登入，订单才会记在你的账号里。</p></div>`}
+ else if(v==='pick'){const d=ACC.draft,first=!ACC.prof;
+  h=meHead(first?'选你的人物':'换人物',first?'第 1 步，共 2 步：在小街上大家会看到这个人物':'选好按保存，马上换')+`<div class="sbody" id="sbody"><div class="chargrid">${Object.keys(CHARS).map(k=>charCard(k,d.c===k)).join('')}</div>
+  <label class="petrow"><input type="checkbox" id="mePet" ${d.p?'checked':''}> 带小狗一起逛街</label>
+  <button class="main" data-m="pickok">${first?'下一步':'保存'}</button>${first?'':`<button class="main" data-m="toMe" style="background:var(--soft);color:var(--ink)">取消</button>`}<p class="err" id="meMsg"></p></div>`}
+ else if(v==='info'){const p=ACC.prof||{},first=!ACC.prof;
+  h=meHead(first?'你的资料':'修改资料',first?'第 2 步，共 2 步：下单时会自动带入，店家用来联系你':'下单时会自动带入')+`<div class="sbody" id="sbody"><form id="meInfo" class="meform">
+  <label class="l" for="meName">称呼（街上别人会看到）</label><div class="ask2"><input id="meName" maxlength="30" required value="${esc(p.display_name||'')}" placeholder="例如：陈小姐"></div>
+  <label class="l" for="meTel">电话 / WhatsApp</label><div class="ask2"><input id="meTel" type="tel" inputmode="tel" maxlength="20" value="${esc(p.phone||'')}" placeholder="例如 0123456789"></div>
+  <label class="l" for="meAddr">地址（要寄货才需要，可以不填）</label><textarea id="meAddr" rows="3" maxlength="200" placeholder="门牌、路名、邮区、城市">${esc(p.address||'')}</textarea>
+  <button class="main">${first?'完成':'保存'}</button>${first?'':`<button type="button" class="main" data-m="toMe" style="background:var(--soft);color:var(--ink)">取消</button>`}</form><p class="err" id="meMsg"></p></div>`}
+ else{const p=ACC.prof||{},c=CHARS[p.player_char]||CHARS.girl,os=ACC.orders;
+  h=meHead(p.display_name||'我',ACC.user?ACC.user.email:'')+`<div class="sbody" id="sbody">
+  <div class="mecard"><div class="mehd"><b>我的订单</b>${os&&os.length?`<small>${os.length} 张</small>`:''}</div>${os==null?'<p class="note">正在读取…</p>':os.err?`<p class="err">${esc(os.err)}</p>`:os.length?os.map(o=>`<a class="orow" href="${esc(orderLink(o.token))}" target="_blank" rel="noopener"><span class="ost ${esc(o.status)}">${esc(OSTN[o.status]||o.status)}</span><span class="tx"><b>${esc(o.shop)} · #${esc(o.no)}</b><small>${esc(md(o.created_at))} · ${(o.items||[]).map(i=>esc(i.name)+' ×'+(+i.qty)).join('、')}</small></span><span class="am">${+o.total?'RM'+esc(+o.total):o.quote?'报价':''}</span></a>`).join(''):'<p class="note">还没有订单。逛逛小街，挑到喜欢的就下单吧。</p>'}</div>
+  <div class="mecard"><div class="mehd"><b>我的人物</b><button class="lnk" data-m="toPick">换人物</button></div><div class="mechar"><img src="${esc(c.img)}" alt=""><span><b>${esc(c.name)}</b><small>${p.pet?'带着小狗':'没带宠物'}</small></span></div></div>
+  <div class="mecard"><div class="mehd"><b>我的资料</b><button class="lnk" data-m="toInfo">修改</button></div><p class="kv"><span>称呼</span>${esc(p.display_name||'没填')}</p><p class="kv"><span>电话</span>${esc(p.phone||'没填')}</p><p class="kv"><span>地址</span>${esc(p.address||'没填')}</p></div>
+  <div class="mecard"><div class="mehd"><b>会员积分</b></div><p class="pts">${+p.points||0} <small>分</small></p><p class="note">会员积分和回馈正在准备，以后买东西会自动累积。</p></div>
+  <button class="main" data-m="out" style="background:var(--soft);color:var(--ink)">登出</button></div>`}
+ openSheet(h)}
+async function loadMyOrders(){ACC.orders=null;try{const r=await sb.rpc('my_orders');ACC.orders=r.error?{err:/my_orders|function|schema/i.test(r.error.message)?'订单记录要等管理员跑好资料库设定才看得到。':r.error.message}:(r.data||[])}catch(_){ACC.orders={err:'网络不稳，请再试一次'}}if(modalOpen&&cur===-7&&ACC.view==='me')renderMe()}
+function authErr2(t){if(/Invalid login/i.test(t))return '邮箱或密码不对';if(/already registered|already been registered/i.test(t))return '这个邮箱已经注册过，请直接登入';if(/least 6/i.test(t))return '密码至少要 6 位';if(/rate limit|security purposes/i.test(t))return '试太多次了，请过一会儿再试';if(/not confirmed/i.test(t))return '这个邮箱还没确认，请先到邮箱点确认链接';if(/invalid/i.test(t)&&/email/i.test(t))return '邮箱格式不对';return t}
+sheet.addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if(!b)return;const m=b.dataset.m;
+ if(m==='login'){ACC.back=cur>=0?{cur,tab}:null;openMe('login');return}
+ if(m==='atab'){ACC.authTab=b.dataset.k;ACC.msg='';renderMe();return}
+ if(m==='pickc'){ACC.draft.c=b.dataset.c;ACC.draft.p=$('mePet').checked;renderMe();return}
+ if(m==='pickok'){ACC.draft.p=$('mePet').checked;if(!ACC.prof){setPlayer(ACC.draft.c,ACC.draft.p);ACC.view='info';renderMe();return}
+  b.disabled=true;try{await saveProfile({player_char:ACC.draft.c,pet:ACC.draft.p});setPlayer(ACC.draft.c,ACC.draft.p);ACC.draft=null;openMe('me')}catch(er){b.disabled=false;$('meMsg').textContent=er.message||String(er)}return}
+ if(m==='toPick'){ACC.draft=null;openMe('pick');return}
+ if(m==='toInfo'){openMe('info');return}
+ if(m==='toMe'){ACC.draft=null;openMe('me');return}
+ if(m==='out'){await sb.auth.signOut();ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf();ACC.msg='已经登出';ACC.err=false;ACC.authTab='login';openMe('login');return}
+ if(m==='addr'){const s=SHOPS[cur];if(!s||!ACC.prof)return;const t=(S.notes[s.id]||'').trim();S.notes[s.id]=(t?t+'\n':'')+'寄到：'+ACC.prof.address;const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
+});
+sheet.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='meAuth'&&f.id!=='meInfo')return;e.preventDefault();e.stopImmediatePropagation();const out=$('meMsg'),btn=f.querySelector('button.main');
+ if(f.id==='meAuth'){const email=$('meEm').value.trim(),password=$('mePw').value;out.className='note';out.textContent='请稍等…';btn.disabled=true;
+  let r;try{r=ACC.authTab==='signup'?await sb.auth.signUp({email,password,options:{emailRedirectTo:location.href.split('#')[0].split('?')[0]}}):await sb.auth.signInWithPassword({email,password})}catch(er){r={error:er}}
+  btn.disabled=false;if(r.error){out.className='err';out.textContent=authErr2(r.error.message||String(r.error));return}
+  if(!r.data.session){out.className='note';out.textContent='注册好了。请到邮箱点确认链接，再回来登入。';return}
+  ACC.user=r.data.session.user;await acctLoad();if(!ACC.prof){ACC.draft=null;openMe(ACC.noTable?'me':'pick');return}afterAcct();return}
+ const name=$('meName').value.trim(),tel=$('meTel').value.replace(/[^0-9+]/g,''),addr=$('meAddr').value.trim();
+ if(!name){out.textContent='请填称呼';return}if(tel&&(tel.length<8||tel.length>16)){out.textContent='电话号码不对';return}
+ btn.disabled=true;try{const d=ACC.draft;await saveProfile(Object.assign({display_name:name,phone:tel,address:addr},d?{player_char:d.c,pet:d.p}:{}));ACC.draft=null;afterAcct()}catch(er){btn.disabled=false;out.textContent=/customer_save|function|schema/i.test(er.message||'')?'账号功能要等管理员跑好资料库设定才能用。':(er.message||String(er))}},true);
+function afterAcct(){if(ACC.back){const bk=ACC.back;ACC.back=null;cur=bk.cur;tab='bag';renderShop();return}openMe('me')}
+$('meBtn').onclick=()=>openMe();
+
+/* ===== 街上的其他人：登入的人会把位置传给大家（Supabase Realtime，不存进资料库） ===== */
+const LIVE={id:Math.random().toString(36).slice(2,10),ch:null,ok:false,peers:new Map(),sent:0,lx:0,lz:0,lr:0,lm:-1};
+function liveStart(){if(!sb||LIVE.ch)return;try{LIVE.ch=sb.channel(/[?&]livetest=1/.test(location.search)?'street-live-test':'street-live',{config:{broadcast:{self:false}}});
+ LIVE.ch.on('broadcast',{event:'p'},({payload})=>livePeer(payload)).on('broadcast',{event:'bye'},({payload})=>liveDrop(payload&&payload.id)).on('broadcast',{event:'hi'},()=>{LIVE.sent=0})
+  .subscribe(st=>{LIVE.ok=st==='SUBSCRIBED';if(LIVE.ok){LIVE.ch.send({type:'broadcast',event:'hi',payload:{}});LIVE.sent=0}});
+ addEventListener('pagehide',()=>{if(LIVE.ok&&liveMe())LIVE.ch.send({type:'broadcast',event:'bye',payload:{id:LIVE.id}})})}catch(_){}}
+const liveMe=()=>!!(ACC.user&&ACC.prof);
+function liveSelf(){LIVE.sent=0;if(!liveMe()&&LIVE.ok)LIVE.ch.send({type:'broadcast',event:'bye',payload:{id:LIVE.id}})}
+function nameTag(t){const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');g.font='600 30px "Noto Sans SC",sans-serif';const w=Math.min(240,g.measureText(t).width+28);g.fillStyle='rgba(30,30,60,.78)';const x=(256-w)/2;g.beginPath();if(g.roundRect)g.roundRect(x,10,w,44,22);else g.rect(x,10,w,44);g.fill();g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(t,128,33);
+ const tx=new THREE.CanvasTexture(c);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false}));s.scale.set(1.6,.4,1);s.position.y=2.05;s.renderOrder=5;return s}
+function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;const x=+d.x,z=+d.z,r=+d.r;if(!isFinite(x)||!isFinite(z)||!isFinite(r)||Math.abs(x)>400||Math.abs(z)>60)return;
+ const ch=CHARS[d.c]?d.c:'girl',pet=!!d.pet,name=String(d.n||'').slice(0,12)||'逛街的人',key=ch+(pet?'+':'')+name;
+ let p=LIVE.peers.get(d.id);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,tx:x,tz:z,tr:r,t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(d.id,p)}
+ p.tx=x;p.tz=z;p.tr=r;p.t=performance.now();
+ if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet&&ch!=='girl'?ensureModel('girl'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(d.id))return;p.g.clear();const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
+function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);LIVE.peers.delete(id)}
+function liveTick(now,dt,sp){if(!LIVE.ch)return;
+ if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.04||Math.abs(r-LIVE.lr)>.1;
+  if((mv&&now-LIVE.sent>300)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
+ LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,dx=p.tx-g.position.x,dz=p.tz-g.position.z,d=Math.hypot(dx,dz);
+  const k=Math.min(1,dt*6);if(d>6){g.position.x=p.tx;g.position.z=p.tz}else{g.position.x+=dx*k;g.position.z+=dz*k}
+  g.position.y+=(heightAt(g.position.x,g.position.z)-g.position.y)*Math.min(1,dt*10);let df=p.tr-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*8);
+  const s=d>.05?Math.min(3.4,d*6):0;p.sp+=(s-p.sp)*Math.min(1,dt*5);const I=p.inst;if(!I)return;
+  if(I.anim){const A=I.anim,want=p.sp>.3?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt)}
+  else{p.ph+=dt*(p.sp>.3?9:0);const w=I.w,mvg=p.sp>.3;w.position.y=.92+Math.abs(Math.sin(p.ph))*(mvg?.05:0);w.rotation.z+=((mvg?Math.sin(p.ph)*.07:0)-w.rotation.z)*.25;w.rotation.x+=((mvg?.05:0)-w.rotation.x)*.2}})}
+
 /* ===== 启动 ===== */
 function start(d){if(d&&d.carts){S.carts=d.carts||{};S.notes=d.notes||{};S.chats=d.chats||{};S.coll=d.coll||[];if(typeof d.px==='number'){S.px=d.px;S.pz=d.pz}}
- const go=async()=>{const d=await loadDb();if(d){SHOPS=d;lastJson=JSON.stringify(d)+JSON.stringify(FESTCFG)}buildWorld();subscribe();loadModels();if(!d)dbFailed();if(S.px==null)S.px=SHOPX[0]-1;P.pos.set(S.px,0,S.pz);P.g.rotation.y=Math.PI*.5;cam.position.set(S.px,7,S.pz+8.6);resize();updBag();
+ const go=async()=>{const d=await loadDb();if(d){SHOPS=d;lastJson=JSON.stringify(d)+JSON.stringify(FESTCFG)}buildWorld();subscribe();await Promise.race([acctInit(),new Promise(r=>setTimeout(r,3500))]);loadModels().then(()=>liveStart());if(!d)dbFailed();if(S.px==null)S.px=SHOPX[0]-1;P.pos.set(S.px,0,S.pz);P.g.rotation.y=Math.PI*.5;cam.position.set(S.px,7,S.pz+8.6);resize();updBag();
   $('load').style.opacity=0;setTimeout(()=>$('load').remove(),500);
   let seen=false;try{seen=sessionStorage.getItem('street-seen')==='1';sessionStorage.setItem('street-seen','1')}catch(_){}
   if(!seen&&!(d&&d.carts))openSheet(helpHtml());

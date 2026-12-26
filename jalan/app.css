@@ -31,7 +31,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--tea);outline-off
 .sign b{display:block;font:400 22px/1.15 "ZCOOL KuaiLe",sans-serif}
 .sign small{font-size:12px;opacity:.85}
 .chip{display:inline-block;font-size:12px;border-radius:10px;padding:2px 9px;font-weight:700}
-.chip.pending{background:#fff1c9;color:#8a6400}.chip.approved{background:#d9f2e3;color:#1e6b43}.chip.rejected{background:#fde4e7;color:#b0213a}.chip.demo{background:#e6e8f5;color:#3c4681}
+.chip.pending{background:#fff1c9;color:#8a6400}.chip.approved{background:#d9f2e3;color:#1e6b43}.chip.rejected{background:#fde4e7;color:#b0213a}.chip.demo{background:#e6e8f5;color:#3c4681}.chip.removed{background:#e8e3e3;color:#6b3a3a}
 .row{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 .row .th{width:52px;height:52px;border-radius:10px;background:#eee center/cover no-repeat;flex:none}

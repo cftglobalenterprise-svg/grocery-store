@@ -6,7 +6,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const app=$('app'),ov=$('ov'),sheet=$('sheet');
 const COLORS=['#2f7a4f','#1d5fa8','#e2384d','#b5487a','#7a4fc0','#d9731e','#c79a12','#0f8a8a','#5a4636','#2b2f36'];
 const DECOR=[['grocery','蔬果杂货'],['print','印刷文具'],['toys','公仔手作'],['flower','花和盆栽'],['food','小吃饮料'],['gift','礼物杂货']];
-const STATUS={pending:'待审核',approved:'已上架',rejected:'未通过'};
+const STATUS={pending:'待审核',approved:'已上架',rejected:'未通过',removed:'已移除'};
 const isHex=c=>/^#[0-9a-fA-F]{6}$/.test(c);
 function tint(hex,t){const n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255,m=x=>Math.round(x+(255-x)*t);return '#'+[m(r),m(g),m(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function signCss(m){const c=isHex(m.color)?m.color:'#2f7a4f';return m.sign_style==='dark'?`background:${c};color:#fff`:`background:${tint(c,.86)};color:${c}`}
@@ -95,17 +95,18 @@ async function render(){if(!me)return;
    <label for="fTitle">看板大字（最多 20 字）</label><input id="fTitle" maxlength="20" value="${esc(fest.title||'')}">
    <label for="fSub">看板小字（最多 40 字）</label><input id="fSub" maxlength="40" value="${esc(fest.sub||'')}" placeholder="例如：本周末草莓节，全场摊位有优惠">
    <label>精选摊位（不选就自动挑前面两个有商家的摊位）</label><div class="two">${[0,1].map(j=>`<select id="fF${j}"><option value="">自动</option>${stalls.filter(x=>x.merchant_id).map(x=>{const mm=all.find(y=>y.id===x.merchant_id);return `<option value="${x.no}" ${(fest.featured||[])[j]===x.no?'selected':''}>${x.no} 号 · ${esc(mm?mm.name:'')}</option>`}).join('')}</select>`).join('')}</div>
-   <button class="btn full" data-a="festSave">保存节庆设定</button><p class="msg" id="fMsg"></p></div>`} <h2>小街时间</h2>${fest.err?`<div class="card"><p class="note">${esc(fest.err)}</p></div>`:fest.day_minutes==null?`<div class="card"><p class="note">要先在 Supabase 跑 step9.sql，才能改小街的时间。现在小街是 16 分钟一天。</p></div>`:`<div class="card"><p class="note" style="margin-top:0">小街有白天和晚上，所有人看到的时间一样。晚上摊位和串灯会亮，菜园没有人干活。</p> <label for="dMin">一天多长（真实的分钟，白天加晚上）</label><input id="dMin" type="number" min="4" max="120" inputmode="numeric" value="${+fest.day_minutes||16}"> <label for="dMode">时间</label><select id="dMode"><option value="auto" ${fest.time_mode==='auto'||!fest.time_mode?'selected':''}>自动（白天晚上轮流）</option><option value="day" ${fest.time_mode==='day'?'selected':''}>一直白天</option><option value="night" ${fest.time_mode==='night'?'selected':''}>一直晚上</option></select> <button class="btn full" data-a="timeSave">保存时间设定</button><p class="msg" id="tMsg"></p></div>`} <h2>小街人物</h2>${fest.err?'':fest.player_char==null?`<div class="card"><p class="note">要先在 Supabase 跑 step10.sql，才能选人物。现在大家看到的是女孩和小狗。</p></div>`:`<div class="card"><p class="note" style="margin-top:0">顾客在小街走路用的人物。改了以后，顾客重新打开小街就会换。</p><label for="pChar">人物</label><select id="pChar"><option value="girl" ${fest.player_char!=='alex'?'selected':''}>女孩和小狗</option><option value="alex" ${fest.player_char==='alex'?'selected':''}>Alex</option></select> <button class="btn full" data-a="charSave">保存人物</button><p class="msg" id="cMsg"></p></div>`}
+   <button class="btn full" data-a="festSave">保存节庆设定</button><p class="msg" id="fMsg"></p></div>`} <h2>小街时间</h2>${fest.err?`<div class="card"><p class="note">${esc(fest.err)}</p></div>`:fest.day_minutes==null?`<div class="card"><p class="note">要先在 Supabase 跑 step9.sql，才能改小街的时间。现在小街是 16 分钟一天。</p></div>`:`<div class="card"><p class="note" style="margin-top:0">小街有白天和晚上，所有人看到的时间一样。晚上摊位和串灯会亮，菜园没有人干活。</p> <label for="dMin">一天多长（真实的分钟，白天加晚上）</label><input id="dMin" type="number" min="4" max="120" inputmode="numeric" value="${+fest.day_minutes||16}"> <label for="dMode">时间</label><select id="dMode"><option value="auto" ${fest.time_mode==='auto'||!fest.time_mode?'selected':''}>自动（白天晚上轮流）</option><option value="day" ${fest.time_mode==='day'?'selected':''}>一直白天</option><option value="night" ${fest.time_mode==='night'?'selected':''}>一直晚上</option></select> <button class="btn full" data-a="timeSave">保存时间设定</button><p class="msg" id="tMsg"></p></div>`} <h2>小街人物</h2>${fest.err?'':fest.player_char==null?`<div class="card"><p class="note">要先在 Supabase 跑 step10.sql，才能选人物。现在大家看到的是女孩和小狗。</p></div>`:`<div class="card"><p class="note" style="margin-top:0">没登入的顾客在小街走路用的人物。登入的顾客用自己选的人物。改了以后，重新打开小街就会换。</p><label for="pChar">人物</label><select id="pChar"><option value="girl" ${fest.player_char!=='alex'?'selected':''}>女孩和小狗</option><option value="alex" ${fest.player_char==='alex'?'selected':''}>Alex</option></select> <button class="btn full" data-a="charSave">保存人物</button><p class="msg" id="cMsg"></p></div>`}
    <h2>管理员</h2><div class="card">${adm.error?`<p class="note">要先在 Supabase 跑 step3.sql，这里才能用。</p>`:(adm.data||[]).map(x=>`<div class="row"><div class="tx"><b>${esc(x.email)}</b>${x.email===me.email?'<small>你自己</small>':''}</div>${(adm.data||[]).length>1?`<button class="btn small red" data-a="rmAdmin" data-email="${esc(x.email)}">移除</button>`:''}</div>`).join('')}
    ${adm.error?'':`<label for="newAdmin">新增管理员（对方要先在商家后台注册）</label><div class="two"><input id="newAdmin" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="addAdmin">新增</button></div><p class="msg" id="admMsg"></p>`}</div>`;return}
  const {data}=await sb.from('merchants').select('*').eq('owner',me.id).order('created_at');
  mine=data||[];const oerr=await loadOrders(mine.map(m=>m.id));if(!oerr)checkNew();
+ if(!stack.length){const rm=mine.find(m=>m.status==='removed'&&!seenRemoved(m));if(rm)setTimeout(()=>removedNotice(rm),50)}
  const tabs=`<div class="tabs" style="margin-top:12px"><button data-v="shops" class="${view==='shops'?'on':''}">我的摊位</button><button data-v="orders" class="${view==='orders'?'on':''}">订单${newCount?' ('+newCount+' 新)':''}</button></div>`;
  if(view==='orders'){const groups=[['new','新订单'],['accepted','已接单'],['packing','打包中'],['shipped','已寄出'],['delivered','已送达'],['done','已完成'],['cancelled','已取消']];
   app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p>${tabs}${oerr?`<div class="card"><p class="note">订单功能还没开好：管理员要先在 Supabase 跑 step4.sql。</p></div>`:orders.length?groups.map(([k,t])=>{const os=orders.filter(o=>o.status===k);return os.length?`<h2>${t}（${os.length}）</h2>`+os.map(o=>orderCard(o,true)).join(''):''}).join(''):'<div class="card"><p class="empty">还没有订单。顾客在小街你的摊位下单，就会出现在这里。</p></div>'}`;return}
  app.innerHTML=`<p class="note" style="margin:4px 2px 0">登录账号：${esc(me.email)}</p>${tabs}<h2>我的摊位</h2>${mine.length?mine.map(m=>{const st=stalls.find(s=>s.merchant_id===m.id);return `<div class="card"><div class="shop"><div class="sign" style="${signCss(m)}"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></div></div>
-  <p class="msg"><span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span> ${st?st.no+' 号摊位，在小街上看得到':m.status==='pending'?'等管理员审核和分摊位'+(m.wanted_stall?'（你想要 '+m.wanted_stall+' 号）':''):m.status==='approved'?'已通过，等分摊位':'请联系管理员'}</p>
-  <button class="btn full" data-a="edit" data-id="${esc(m.id)}">布置摊位</button></div>`}).join(''):`<div class="card"><p>你还没有摊位。先申请一个，填好招牌和产品，管理员通过后就会出现在小街上。</p></div>`}
+  ${m.status==='removed'?`<p class="msg"><span class="chip removed">已移除</span> 这间店已经被金马伦小街移除${m.removed_at?'（'+esc(new Date(m.removed_at).toLocaleDateString('zh-CN'))+'）':''}，不能再上架和修改。订单还看得到。</p><button class="btn full ghost" data-a="rmNote" data-id="${esc(m.id)}">看移除通知</button></div>`:`<p class="msg"><span class="chip ${esc(m.status)}">${STATUS[m.status]||''}</span> ${st?st.no+' 号摊位，在小街上看得到':m.status==='pending'?'等管理员审核和分摊位'+(m.wanted_stall?'（你想要 '+m.wanted_stall+' 号）':''):m.status==='approved'?'已通过，等分摊位':'请联系管理员'}</p>
+  <button class="btn full" data-a="edit" data-id="${esc(m.id)}">布置摊位</button></div>`}`}).join(''):`<div class="card"><p>你还没有摊位。先申请一个，填好招牌和产品，管理员通过后就会出现在小街上。</p></div>`}
   <button class="btn full" data-a="new">＋ 申请新摊位</button>
   <p class="note" style="margin-top:14px">开放进驻的摊位（不收租金，卖出才抽佣金）：${stalls.filter(s=>!s.merchant_id).map(s=>s.no+' 号').join('、')||'暂时没有'}</p>`}
 app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
@@ -116,7 +117,8 @@ app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)
   toast((OST[st]||'已更新')+' #'+r.no+(st==='accepted'?'，已经移到「已接单」':''));seenNew=null;await render();return}
  if(a==='ostep'){openStep(b.dataset.id,b.dataset.s);return}
  if(a==='new')openNew();
- if(a==='edit')openEditor(b.dataset.id);
+ if(a==='edit'){const mm=mine.find(x=>x.id===b.dataset.id);if(mm&&mm.status==='removed'){removedNotice(mm);return}openEditor(b.dataset.id)}
+ if(a==='rmNote'){const mm=mine.find(x=>x.id===b.dataset.id);if(mm)removedNotice(mm);return}
  if(a==='manage')openManage(b.dataset.id);
  if(a==='charSave'){const msg=$('cMsg');const r=await sb.rpc('admin_set_player',{p_char:$('pChar').value});if(r.error){msg.className='msg err';msg.textContent=/admin_set_player|function|schema/i.test(r.error.message)?'要先在 Supabase 跑 step10.sql 才能用。':r.error.message;return}msg.className='msg ok';msg.textContent='保存好了，顾客重新打开小街就会看到这个人物。';toast('小街人物保存好了');return}
  if(a==='timeSave'){const msg=$('tMsg');const r=await sb.rpc('admin_set_daytime',{d_min:parseInt($('dMin').value,10)||16,d_mode:$('dMode').value});if(r.error){msg.className='msg err';msg.textContent=/admin_set_daytime|function|schema/i.test(r.error.message)?'要先在 Supabase 跑 step9.sql 才能用。':r.error.message;return}msg.className='msg ok';msg.textContent='保存好了，小街的时间已经更新。';toast('小街时间保存好了');return}
@@ -172,7 +174,7 @@ function editorHtml(){const m=ed.m,c=isHex(m.color)?m.color:'#2f7a4f';const assi
   <button class="btn full">上传日记</button><p class="msg" id="dMsg"></p></form><p class="note">小街后面的菜园分三块：高丽菜、生菜、番茄。顾客走进菜园，点哪一块就看到那种菜的生长照片，按日期排好。</p>`;
  if(edTab==='faq')body=`<div class="card">${ed.fq.length?ed.fq.map(f=>`<div class="row"><div class="tx"><b>${esc(f.q)}</b><small>${esc(f.a)}</small></div><button class="btn small ghost" data-a="fedit" data-id="${esc(f.id)}">改</button></div>`).join(''):'<p class="empty">还没有问答</p>'}</div>
   <button class="btn full" data-a="fadd">＋ 加问答</button><p class="note">客人在店里点「问店家」会看到这些问题，点一下就有你的回答。最多 10 个。</p>`;
- return head('布置：'+m.name)+`<div class="sbd">${tabs}${body}<button class="btn full red" data-a="mdel">删除这个摊位</button></div>`}
+ return head('布置：'+m.name)+`<div class="sbd">${tabs}${body}<button class="btn full red" data-a="mrm">移除这间店（停止营业）</button></div>`}
 async function loadRw(){const id=ed.m.id;let r;try{r=await sb.rpc('my_rewards',{mid:id})}catch(e){r={error:e}}if(!ed||ed.m.id!==id)return;
  ed.rw=r.error?{err:/my_rewards|function|schema/i.test(r.error.message||'')?'奖励要先在 Supabase 跑 step8.sql 才能用。':'读不到奖励：'+r.error.message}:r.data;if(edTab==='reward')reEd()}
 function reEd(){const st=sheet.querySelector('.sbd')?.scrollTop||0;stack[stack.length-1]=editorHtml();sheet.innerHTML=stack[stack.length-1];const sb2=sheet.querySelector('.sbd');if(sb2)sb2.scrollTop=st}
@@ -228,13 +230,18 @@ async function saveBatch(draft,b){readBatch();const msg=$('bMsg');msg.className=
 /* ---------- 管理 ---------- */
 let mg=null;
 function manageHtml(){const m=mg;const opts=stalls.map(s=>{const who=s.merchant_id&&s.merchant_id!==m.id?(all.find(x=>x.id===s.merchant_id)?.name||'有人'):'';return `<option value="${s.no}" ${m.stall===s.no?'selected':''}>${s.no} 号${who?'（现在是 '+esc(who)+'）':s.merchant_id===m.id?'（现在）':'（空）'}</option>`}).join('');
- return head('管理：'+m.name)+`<div class="sbd"><div class="card"><p><span class="chip ${esc(m.status)}">${STATUS[m.status]}</span> ${m.stall?m.stall+' 号摊位':'还没分摊位'}${m.wanted_stall?' · 想要 '+m.wanted_stall+' 号':''}</p><p class="note">店主：${esc(m.owner_email||'没有')}${m.whatsapp?' · WhatsApp '+esc(fmtWa(m.whatsapp)):''}</p>
+ return head('管理：'+m.name)+`<div class="sbd"><div class="card"><p><span class="chip ${esc(m.status)}">${STATUS[m.status]}</span> ${m.stall?m.stall+' 号摊位':'还没分摊位'}${m.wanted_stall?' · 想要 '+m.wanted_stall+' 号':''}</p><p class="note">店主：${esc(m.owner_email||'没有')}${m.whatsapp?' · WhatsApp '+esc(fmtWa(m.whatsapp)):''}</p>${m.status==='removed'?`<p class="msg err">${m.removed_at?esc(new Date(m.removed_at).toLocaleDateString('zh-CN'))+' ':''}移除。原因：${esc(m.removed_reason||'没有写')}。要恢复营业，在下面重新分配摊位就可以。</p>`:''}
  <label for="mgStall">分配摊位（分了就自动通过、上架）</label><select id="mgStall"><option value="">不分配</option>${opts}</select>
  <button class="btn full" data-a="assign">确定摊位</button>
  <div class="two" style="margin-top:10px"><button class="btn ghost" data-a="reject">不通过</button><button class="btn ghost" data-a="mgEdit">布置这个摊位</button></div>
  <label for="mgOwner">把这个摊位转给别的账号</label><div class="two"><input id="mgOwner" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="owner">转过去</button></div><p class="note">对方要先在商家后台注册。转过去以后，对方登录商家后台就能布置这个摊位。</p>
  <label for="mgBonus">送奖励单数（测试或奖励商家用，会加在完成订单数上）</label><div class="two"><input id="mgBonus" type="number" min="0" max="1000" inputmode="numeric" placeholder="${mg.rwc!=null?'现在算 '+mg.rwc+' 张':'例如 10'}"><button class="btn" data-a="bonus">设定</button></div>
- <p class="msg" id="mgMsg"></p></div></div>`}
+ <p class="msg" id="mgMsg"></p></div>${m.status!=='removed'?`<button class="btn full red" data-a="mrm2">移除这间店（停止营业）</button>`:''}</div>`}
+/* ---------- 移除商店（停止营业）---------- */
+let rmId=null;
+function openRemove(id,name){rmId=id;open(head('移除「'+name+'」')+`<div class="sbd"><div class="card"><p style="margin-top:0">移除以后：</p><ul class="note" style="margin:0 0 8px 18px;padding:0"><li>这间店马上从小街上消失，摊位空出来</li><li>店主不能再上架、修改产品和招牌</li><li>店主还看得到订单，还没做完的订单要继续处理或退款</li><li>店主下次打开商家后台会看到移除通知和原因</li><li>订单记录会留着。以后要恢复，重新分配摊位就可以</li></ul>
+ <label for="rmWhy">原因（店主会看到，最多 200 字，可以不写）</label><textarea id="rmWhy" maxlength="200" rows="3" placeholder="例如：多次没有出货，平台决定停止合作"></textarea>
+ <button class="btn full red" data-a="rmGo">确定移除</button><p class="msg" id="rmMsg"></p></div></div>`)}
 function openManage(id){mg=all.find(x=>x.id===id);if(!mg)return;stack=[];open(manageHtml());sb.rpc('my_rewards',{mid:id}).then(r=>{if(!r.error&&r.data&&mg&&mg.id===id){mg.rwc=r.data.count;const i=$('mgBonus');if(i)i.placeholder='现在算 '+r.data.count+' 张'}},()=>{})}
 
 /* ---------- 弹窗里的按钮和表单 ---------- */
@@ -265,7 +272,9 @@ sheet.addEventListener('click',async e=>{const b=e.target.closest('button');if(!
  if(a==='fedit'){fId=b.dataset.id;open(faqHtml(ed.fq.find(f=>f.id===fId)));onBack=reEd;return}
  if(a==='pdel'){if(!confirm('确定删除这个产品？'))return;const {error}=await sb.from('products').delete().eq('id',pId);if(error){$('pMsg').textContent=error.message;return}ed.pr=ed.pr.filter(p=>p.id!==pId);close();return}
  if(a==='fdel'){if(!confirm('确定删除这个问答？'))return;const {error}=await sb.from('faqs').delete().eq('id',fId);if(error){$('fMsg').textContent=error.message;return}ed.fq=ed.fq.filter(f=>f.id!==fId);close();return}
- if(a==='mdel'){if(!confirm('确定删除「'+ed.m.name+'」？产品和问答也会一起删掉。'))return;const {error}=await sb.from('merchants').delete().eq('id',ed.m.id);if(error){alert(error.message);return}closeAll();return}
+ if(a==='mrm'){openRemove(ed.m.id,ed.m.name);return}
+ if(a==='mrm2'){openRemove(mg.id,mg.name);return}
+ if(a==='rmGo'){const msg=$('rmMsg');b.disabled=true;const r=await sb.rpc('admin_remove_merchant',{mid:rmId,reason:$('rmWhy').value.trim()});if(r.error){b.disabled=false;msg.className='msg err';msg.textContent=/admin_remove_merchant|function|schema/i.test(r.error.message)?'要先在 Supabase 跑 step11.sql 才能移除。':r.error.message;return}closeAll();toast('已经移除，摊位空出来了');return}
  if(a==='bonus'){const msg=$('mgMsg'),n=parseInt($('mgBonus').value,10);if(isNaN(n)||n<0){msg.className='msg err';msg.textContent='请填 0 到 1000 的数字';return}
   const r=await sb.rpc('admin_set_bonus',{mid:mg.id,n});if(r.error){msg.className='msg err';msg.textContent=/admin_set_bonus|function|schema/i.test(r.error.message)?'要先在 Supabase 跑 step8.sql 才能用。':r.error.message;return}
   const c=await sb.rpc('my_rewards',{mid:mg.id});msg.className='msg ok';msg.textContent='好了，现在算 '+(c.data?c.data.count:'?')+' 张完成订单。商家在「奖励」页就能挂上解锁的装饰。';return}
@@ -378,7 +387,16 @@ sheet.addEventListener('submit',async e=>{if(e.target.id!=='stepF')return;e.prev
 async function boot(){const {data}=await sb.auth.getSession();me=data.session?.user||null;
  if(!me){$('outBtn').hidden=true;authView();return}
  $('outBtn').hidden=false;const r=await sb.rpc('is_admin');admin=!!r.data;await render();
- if(!window.__oc){window.__oc=sb.channel('orders').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{clearTimeout(window.__ot);window.__ot=setTimeout(()=>{if(!stack.length)render()},800)}).subscribe()}}
+ if(!window.__oc){window.__oc=sb.channel('orders').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{clearTimeout(window.__ot);window.__ot=setTimeout(()=>{if(!stack.length)render()},800)}).on('postgres_changes',{event:'UPDATE',schema:'public',table:'merchants'},()=>{clearTimeout(window.__ot);window.__ot=setTimeout(()=>{if(!stack.length)render()},800)}).subscribe()}}
+/* ---------- 商店被移除的通知 ---------- */
+function rmKey(m){return 'jalan-rm-'+m.id+'-'+(m.removed_at||'')}
+const RMSEEN=new Set();function seenRemoved(m){if(RMSEEN.has(rmKey(m)))return true;try{return sessionStorage.getItem(rmKey(m))==='1'}catch(_){return false}}
+function removedNotice(m){RMSEEN.add(rmKey(m));try{sessionStorage.setItem(rmKey(m),'1')}catch(_){}const open1=orders.filter(o=>o.merchant_id===m.id&&!['done','cancelled'].includes(o.status)).length;
+ open(head('你的店已经被移除')+`<div class="sbd"><div class="card"><p style="margin-top:0"><b>「${esc(m.name)}」已经被金马伦小街移除</b>${m.removed_at?'，日期 '+esc(new Date(m.removed_at).toLocaleDateString('zh-CN')):''}。顾客在小街上已经看不到这间店。</p>
+ <p><b>原因：</b>${esc(m.removed_reason||'管理员没有写原因')}</p>
+ <p><b>接下来：</b></p><ul style="margin:0 0 8px 18px;padding:0"><li>${open1?'你还有 '+open1+' 张订单没做完，请继续出货，或联系顾客退款。':'你没有还没做完的订单。'}</li><li>订单记录还看得到，在「订单」里。</li><li>不能再上架、修改产品和招牌。</li><li>有问题请联系金马伦小街管理员。</li></ul>
+ ${window.JALAN&&JALAN.rentWa?`<a class="btn full" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/${esc(JALAN.rentWa)}?text=${encodeURIComponent('你好，我的店「'+m.name+'」被移除了，想了解一下。')}" target="_blank" rel="noopener">WhatsApp 联系管理员</a>`:''}
+ <button class="btn full ghost" data-a="close">知道了</button></div></div>`)}
 /* ---------- 提示和新订单提醒 ---------- */
 function toast(t,bad){let el=$('toast');if(!el){el=document.createElement('div');el.id='toast';document.body.appendChild(el)}el.className='toast'+(bad?' bad':'');el.textContent=t;el.hidden=false;void el.offsetWidth;el.classList.add('on');clearTimeout(window.__tt);window.__tt=setTimeout(()=>{el.classList.remove('on')},bad?6000:3500)}
 let seenNew=null;
