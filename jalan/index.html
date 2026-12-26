@@ -161,7 +161,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226p"></script>
+<script src="config.js?v=20261226q"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -549,7 +549,7 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：网址 ?char=alex 优先；登入的顾客用自己选的；没登入用开发者后台的设定；再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226p');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226p');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226p')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226q');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226q');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226q')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
@@ -1144,18 +1144,30 @@ function nameTag(t){const c=document.createElement('canvas');c.width=256;c.heigh
  const tx=new THREE.CanvasTexture(c);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false}));s.scale.set(1.6,.4,1);s.position.y=2.05;s.renderOrder=5;return s}
 function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;if(liveSame(d))return;const pid=typeof d.a==='string'&&d.a?'a:'+d.a.slice(0,16):d.id;const x=+d.x,z=+d.z,r=+d.r;if(!isFinite(x)||!isFinite(z)||!isFinite(r)||Math.abs(x)>400||Math.abs(z)>60)return;
  const ch=CHARS[d.c]?d.c:'girl',pet=!!d.pet,name=String(d.n||'').slice(0,12)||'逛街的人',key=ch+(pet?'+':'')+name;
- let p=LIVE.peers.get(pid);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,tx:x,tz:z,tr:r,t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(pid,p)}
- p.tx=x;p.tz=z;p.tr=r;p.t=performance.now();p.dev=d.id;
+ let p=LIVE.peers.get(pid);if(!p){if(LIVE.peers.size>=20)return;p={g:new THREE.Group(),key:'',inst:null,buf:[],t:0,sp:0,ph:0};p.g.position.set(x,heightAt(x,z),z);p.g.rotation.y=r;scene.add(p.g);LIVE.peers.set(pid,p)}
+ {const now=performance.now(),B=p.buf,L=B[B.length-1];
+  if(L&&(now-L.t>LIVE_SEND*2.5||Math.hypot(x-L.x,z-L.z)>6)){if(Math.hypot(x-L.x,z-L.z)>6)B.length=0;else B.push({t:now-LIVE_SEND,x:L.x,z:L.z,r:L.r,m:L.m,s:L.s})}
+  B.push({t:now,x,z,r,m:d.m===undefined?(L&&Math.hypot(x-L.x,z-L.z)>.03?1:0):(+d.m?1:0),s:+d.s||(d.m===undefined?3.4:0)});if(B.length>12)B.splice(0,B.length-12);p.t=now;p.dev=d.id}
  if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(pid))return;p.g.clear();if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
 function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);LIVE.peers.delete(id)}
+/* 别人的人物：收到的位置先存起来，画面慢 0.22 秒按时间平均走过去，所以走路不会一顿一顿或飘来飘去 */
+const LIVE_SEND=170,LIVE_DELAY=220;
 function liveTick(now,dt,sp){if(!LIVE.ch)return;
- if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.04||Math.abs(r-LIVE.lr)>.1;
-  if((mv&&now-LIVE.sent>300)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
- LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,dx=p.tx-g.position.x,dz=p.tz-g.position.z,d=Math.hypot(dx,dz);
-  const k=Math.min(1,dt*6);if(d>6){g.position.x=p.tx;g.position.z=p.tz}else{g.position.x+=dx*k;g.position.z+=dz*k}
-  g.position.y+=(heightAt(g.position.x,g.position.z)-g.position.y)*Math.min(1,dt*10);let df=p.tr-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*8);
-  const s=d>.05?Math.min(3.4,d*6):0;p.sp+=(s-p.sp)*Math.min(1,dt*5);const I=p.inst;if(!I)return;if(I.roam)roamTick(I.roam,I.pa,g.position,g.rotation.y,dt);else petAnim(I.pa,p.sp>.3?p.sp:0,dt);
-  if(I.anim){const A=I.anim,want=p.sp>.3?A.walk:A.idle;if(want&&want!==A.cur){want.reset().play();if(A.cur)A.cur.crossFadeTo(want,.2,false);A.cur=want}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt)}
+ if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,moving=sp>.05,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.03||Math.abs(r-LIVE.lr)>.08,chg=moving!==LIVE.lm;
+  if(chg||(mv&&now-LIVE.sent>LIVE_SEND)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.lm=moving;
+   LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),m:moving?1:0,s:+sp.toFixed(1),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
+ const rt=now-LIVE_DELAY;
+ LIVE.peers.forEach((p,id)=>{if(now-p.t>12000){liveDrop(id);return}const g=p.g,B=p.buf;if(!B||!B.length)return;
+  while(B.length>2&&B[1].t<=rt)B.shift();
+  let x,z,r,m,sv;const a=B[0],b=B[1];
+  if(b&&rt>=a.t){const f=Math.min(1,(rt-a.t)/Math.max(1,b.t-a.t));x=a.x+(b.x-a.x)*f;z=a.z+(b.z-a.z)*f;let dr=b.r-a.r;dr=Math.atan2(Math.sin(dr),Math.cos(dr));r=a.r+dr*f;m=f<1?(a.m||b.m):b.m;sv=b.s||a.s}
+  else if(b){x=a.x;z=a.z;r=a.r;m=a.m;sv=a.s}
+  else{x=a.x;z=a.z;r=a.r;m=a.m&&now-a.t<LIVE_DELAY+250;sv=a.s}
+  g.position.x=x;g.position.z=z;g.position.y+=(heightAt(x,z)-g.position.y)*Math.min(1,dt*10);
+  let df=r-g.rotation.y;df=Math.atan2(Math.sin(df),Math.cos(df));g.rotation.y+=df*Math.min(1,dt*14);
+  const want=m?Math.max(1.2,sv||3.4):0;p.sp+=(want-p.sp)*Math.min(1,dt*10);const I=p.inst;if(!I)return;
+  if(I.roam)roamTick(I.roam,I.pa,g.position,g.rotation.y,dt);else petAnim(I.pa,p.sp>.3?p.sp:0,dt);
+  if(I.anim){const A=I.anim,w2=p.sp>.3?A.walk:A.idle;if(w2&&w2!==A.cur){w2.reset().play();if(A.cur)A.cur.crossFadeTo(w2,.2,false);A.cur=w2}if(A.walk)A.walk.timeScale=Math.max(.6,p.sp/3.4)*1.2;A.mx.update(dt)}
   else{p.ph+=dt*(p.sp>.3?9:0);const w=I.w,mvg=p.sp>.3;w.position.y=.92+Math.abs(Math.sin(p.ph))*(mvg?.05:0);w.rotation.z+=((mvg?Math.sin(p.ph)*.07:0)-w.rotation.z)*.25;w.rotation.x+=((mvg?.05:0)-w.rotation.x)*.2}})}
 
 /* ===== 启动 ===== */
