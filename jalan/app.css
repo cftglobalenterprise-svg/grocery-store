@@ -52,7 +52,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--tea);outline-off
 .shd{display:flex;align-items:center;gap:8px;padding:14px 14px 10px;background:var(--bg)}
 .shd h3{margin:0;font:400 22px/1.2 "ZCOOL KuaiLe",sans-serif;flex:1}
 .shd .x{width:44px;height:44px;border-radius:22px;border:0;background:#e8e4da;font-size:22px;cursor:pointer}
-.sbd{overflow-y:auto;padding:0 14px 24px;flex:1}
+.sbd{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 14px 24px;flex:1 1 auto;min-height:0}
 .prev{border-radius:16px;overflow:hidden;background:#1d2448;padding:14px 14px 0}
 .prev .tent{height:26px;border-radius:10px 10px 0 0}
 .prev .sign{border-radius:0}
