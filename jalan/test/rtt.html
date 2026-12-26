@@ -1,0 +1,14 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>延迟测试</title><style>body{font:16px/1.6 system-ui,sans-serif;padding:16px}</style></head><body>
+<h3>延迟测试（测试频道）</h3><div id="o">测试中…</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script><script src="../config.js"></script>
+<script>
+var out=document.getElementById('o'),lines=[];function log(t){lines.push(t);out.innerHTML=lines.join('<br>')}
+function cli(n){return supabase.createClient(JALAN.url,JALAN.key,{auth:{persistSession:false,storageKey:'r'+n},realtime:{params:{eventsPerSecond:20}}})}
+var A=cli('a'),B=cli('b'),ca=A.channel('street-live-test2',{config:{broadcast:{self:false}}}),cb=B.channel('street-live-test2',{config:{broadcast:{self:false}}}),rt=[],ready=0;
+cb.on('broadcast',{event:'ping'},function(m){cb.send({type:'broadcast',event:'pong',payload:m.payload})}).subscribe(function(s){if(s==='SUBSCRIBED')go()});
+ca.on('broadcast',{event:'pong'},function(m){rt.push(performance.now()-m.payload.t)}).subscribe(function(s){if(s==='SUBSCRIBED')go()});
+function go(){if(++ready<2)return;var n=0;var iv=setInterval(function(){ca.send({type:'broadcast',event:'ping',payload:{t:performance.now()}});if(++n>=20){clearInterval(iv);setTimeout(done,2000)}},300)}
+function done(){rt.sort(function(a,b){return a-b});log('收到 '+rt.length+'/20，来回中位数 '+Math.round(rt[rt.length>>1])+' 毫秒，最快 '+Math.round(rt[0])+'，最慢 '+Math.round(rt[rt.length-1]));
+ var t=performance.now();fetch(JALAN.url+'/auth/v1/health',{headers:{apikey:JALAN.key}}).then(function(r){log('资料库网址来回 '+Math.round(performance.now()-t)+' 毫秒')});
+ fetch('https://ipinfo.io/json').then(function(r){return r.json()}).then(function(j){log('测试浏览器所在：'+j.city+', '+j.country)}).catch(function(){log('查不到测试浏览器所在地')})}
+</script></body></html>

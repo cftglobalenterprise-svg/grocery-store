@@ -161,9 +161,9 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226s"></script>
+<script src="config.js?v=20261226t"></script>
 <script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226s';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261226t';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 </script>
@@ -554,7 +554,7 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：登入的顾客用自己账号选的；没登入的人看网址 ?char=，再来是开发者后台的设定，再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226s');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226s');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226s')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226t');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226t');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226t')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
@@ -1031,7 +1031,7 @@ function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a
 let dbWhy='';
 async function loadDb(){if(!CFG.url||!CFG.key)return null;if(!window.supabase){dbWhy='资料库程式没有载入';return null}
  return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>{dbWhy=dbWhy||'资料库回应太慢';r(null)},10000))])}
-async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,storageKey:'jalan-cust',autoRefreshToken:true,detectSessionInUrl:true}});
+async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,storageKey:'jalan-cust',autoRefreshToken:true,detectSessionInUrl:true},realtime:{params:{eventsPerSecond:20}}});
   let {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,stall_model,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no');
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
@@ -1132,7 +1132,7 @@ $('meBtn').onclick=()=>openMe();
 /* ===== 街上的其他人：登入的人会把位置传给大家（Supabase Realtime，不存进资料库） ===== */
 const LIVE={t0:Date.now(),away:false,id:Math.random().toString(36).slice(2,10),ch:null,ok:false,peers:new Map(),sent:0,lx:0,lz:0,lr:0,lm:-1};
 function liveStart(){if(!sb||LIVE.ch)return;try{LIVE.ch=sb.channel(/[?&]livetest=1/.test(location.search)?'street-live-test':'street-live',{config:{broadcast:{self:false}}});
- LIVE.ch.on('broadcast',{event:'p'},({payload})=>livePeer(payload)).on('broadcast',{event:'bye'},({payload})=>{if(!payload)return;const k=payload.a?'a:'+String(payload.a).slice(0,16):payload.id;const p=LIVE.peers.get(k);if(p&&(!payload.a||p.dev===payload.id||!p.dev))liveDrop(k)}).on('broadcast',{event:'hi'},({payload})=>{LIVE.sent=0;liveSame(payload)})
+ LIVE.ch.on('broadcast',{event:'p'},({payload})=>livePeer(payload)).on('broadcast',{event:'bye'},({payload})=>{if(!payload)return;const k=payload.a?'a:'+String(payload.a).slice(0,16):payload.id;const p=LIVE.peers.get(k);if(p&&(!payload.a||p.dev===payload.id||!p.dev))liveDrop(k)}).on('broadcast',{event:'ping'},({payload})=>{if(payload&&payload.from!==LIVE.id&&liveMe())LIVE.ch.send({type:'broadcast',event:'pong',payload:{to:payload.from,t:payload.t}})}).on('broadcast',{event:'pong'},({payload})=>{if(payload&&payload.to===LIVE.id){LAG.rtt.push(performance.now()-payload.t);if(LAG.rtt.length>30)LAG.rtt.shift()}}).on('broadcast',{event:'hi'},({payload})=>{LIVE.sent=0;liveSame(payload)})
   .subscribe(st=>{LIVE.ok=st==='SUBSCRIBED';if(LIVE.ok){liveHi();LIVE.sent=0}});
  addEventListener('pagehide',()=>{if(LIVE.ok&&liveMe())LIVE.ch.send({type:'broadcast',event:'bye',payload:{id:LIVE.id,a:acctKey()}})})}catch(_){}}
 const liveMe=()=>!!(ACC.user&&ACC.prof)&&!LIVE.away;
@@ -1156,8 +1156,15 @@ function livePeer(d){if(!d||typeof d.id!=='string'||d.id===LIVE.id)return;if(liv
  if(p.key!==key){p.key=key;const want=key;Promise.all([ensureModel(playerKey(ch)),pet?ensureModel('dog'):null]).then(()=>{if(p.key!==want||!LIVE.peers.has(pid))return;p.g.clear();if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);const inst=charInstance(ch,pet);p.inst=inst;if(inst)p.g.add(inst.w);p.g.add(nameTag(name))})}}
 function liveDrop(id){const p=LIVE.peers.get(id);if(!p)return;scene.remove(p.g);if(p.inst&&p.inst.roam)scene.remove(p.inst.roam.g);LIVE.peers.delete(id)}
 /* 别人的人物：收到的位置先存起来，画面慢 0.22 秒按时间平均走过去，所以走路不会一顿一顿或飘来飘去 */
-const LIVE_SEND=170,LIVE_DELAY=220;
-function liveTick(now,dt,sp){if(!LIVE.ch)return;
+const LIVE_SEND=130,LIVE_DELAY=170;
+/* 网址加 ?lag=1：左上角显示到对方手机来回要多久、这部手机每秒画几张，用来查延迟 */
+const LAG={on:typeof location!=='undefined'&&/[?&]lag=1/.test(location.search||''),rtt:[],fr:0,fps:0,t:0,el:null};
+function lagShow(now){if(!LAG.on)return;LAG.fr++;if(now-LAG.t<1000)return;LAG.fps=Math.round(LAG.fr*1000/(now-LAG.t));LAG.fr=0;LAG.t=now;
+ if(LIVE.ok&&liveMe())LIVE.ch.send({type:'broadcast',event:'ping',payload:{from:LIVE.id,t:now}});
+ if(!LAG.el){LAG.el=document.createElement('div');LAG.el.style.cssText='position:fixed;left:8px;bottom:150px;z-index:40;background:rgba(0,0,0,.72);color:#fff;font:600 13px/1.5 system-ui,sans-serif;padding:6px 10px;border-radius:10px;pointer-events:none';document.body.appendChild(LAG.el)}
+ const r=LAG.rtt.slice(-10),avg=r.length?Math.round(r.reduce((a,b)=>a+b,0)/r.length):null;
+ LAG.el.innerHTML='画面 '+LAG.fps+' 张/秒<br>'+(avg==null?(liveMe()?'等对方回应…（对方要登入）':'要登入才能测'):'来回 '+avg+' 毫秒，单程约 '+Math.round(avg/2)+' 毫秒')+'<br>街上的人 '+LIVE.peers.size+' · 版本 '+(window.__BUILD||'')}
+function liveTick(now,dt,sp){lagShow(now);if(!LIVE.ch)return;
  if(LIVE.ok&&liveMe()){const x=P.pos.x,z=P.pos.z,r=P.g.rotation.y,moving=sp>.05,mv=Math.hypot(x-LIVE.lx,z-LIVE.lz)>.03||Math.abs(r-LIVE.lr)>.08,chg=moving!==LIVE.lm;
   if(chg||(mv&&now-LIVE.sent>LIVE_SEND)||now-LIVE.sent>4000){LIVE.sent=now;LIVE.lx=x;LIVE.lz=z;LIVE.lr=r;LIVE.lm=moving;
    LIVE.ch.send({type:'broadcast',event:'p',payload:{id:LIVE.id,a:acctKey(),t0:LIVE.t0,x:+x.toFixed(2),z:+z.toFixed(2),r:+r.toFixed(2),m:moving?1:0,s:+sp.toFixed(1),c:CHAR,pet:PET,n:ACC.prof.display_name||''}})}}
