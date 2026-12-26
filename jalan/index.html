@@ -144,7 +144,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226j"></script>
+<script src="config.js?v=20261226k"></script>
 <script>
 {
 /* ===== 商家资料：以后由商家后台填写。价格全部是示例 ===== */
@@ -481,7 +481,7 @@ function buildTown(){townG=new THREE.Group();scene.add(townG);const g=townG;cons
  例子：stall:{url:'models/stall.glb',scale:1}  或  lamp:{url:'models/lamp.glb',at:[0,0,8.4]}
  模型档建议用 gltfpack -cc 压缩（meshopt），手机下载比较快。 */
 const STALL_STYLES=['puffy','scallop','stripe','canvas'];
-const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=3',player:'girl',toon:true,rigid:true},alex:{url:'models/alex.glb?v=1',player:'alex',toon:true,skinned:true}};const GLB={};
+const MODELS={stall_puffy:{url:'models/stall_puffy.glb?v=1',stall:'puffy',toon:true},girl:{url:'models/girl.glb?v=3',player:'girl',toon:true,rigid:true},alex:{url:'models/alex.glb?v=3',player:'alex',toon:true,skinned:true}};const GLB={};
 /* 卡通上色：三段明暗 + 深色描边 */
 const TOONGRAD=(()=>{const d=new Uint8Array([90,90,90,255,175,175,175,255,255,255,255,255]);const t=new THREE.DataTexture(d,3,1,THREE.RGBAFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
 const OUTLINE=(()=>{const m=new THREE.MeshBasicMaterial({color:'#4a2c18',side:THREE.BackSide});m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','vec3 transformed = position + normal * 0.014;')};return m})();
@@ -501,10 +501,11 @@ const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式
 function stallModel(s){if(!s.model&&!MODEL_STALLS.includes(+s.no))return null;const k='stall_'+stallStyle(s);if(!GLB[k])return null;const m=glbClone(k);const d=new Set(s.decos||[]);
  const pr=m.getObjectByName('Props'),bu=m.getObjectByName('Bunting');if(pr)pr.visible=!s.empty;if(bu)bu.visible=d.has('flag')&&!s.empty;m.userData.hasBunting=!!bu;return m}
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
-const CHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:'girl'})();
+/* 人物：网址 ?char=alex 优先，没有就用开发者后台的设定，再没有就是女孩和小狗 */
+const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl';
 const GLBA={};
 async function loadModels(){const keys=Object.keys(MODELS).filter(k=>!MODELS[k].player||MODELS[k].player===CHAR);if(!keys.length)return 0;
- try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226j');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226j')}catch(_){return 0}
+ try{if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226k');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226k')}catch(_){return 0}
  const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
  await Promise.all(keys.map(k=>new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done()},undefined,()=>done())}catch(_){done()}})));
  const n=Object.keys(GLB).length;applyPlayerModel();if(Object.keys(GLB).some(k=>MODELS[k].stall)){if(modalOpen)pendingRefresh=true;else{clearWorld();buildWorld()}}return n}
@@ -984,7 +985,7 @@ async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,products(id,name,descr,price,photo_url,sort),faqs(id,q,a,sort))').order('no'));
   if(error||!data||!data.length){dbWhy=error?error.message:'没有摊位资料';return null}
-  try{const f=await sb.from('festival').select('*').eq('id',1).maybeSingle();if(!f.error&&f.data){const{day_minutes,time_mode,updated_at,...rest}=f.data;FESTCFG=rest;if(day_minutes)CLK={min:+day_minutes,mode:time_mode||'auto'}}}catch(_){}const out=data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no));dbWhy='';return out}catch(e){dbWhy=String(e&&e.message||e);return null}}
+  try{const f=await sb.from('festival').select('*').eq('id',1).maybeSingle();if(!f.error&&f.data){const{day_minutes,time_mode,updated_at,player_char,...rest}=f.data;FESTCFG=rest;if(!URLCHAR&&player_char&&!P.model&&Object.values(MODELS).some(o=>o.player===player_char))CHAR=player_char;if(day_minutes)CLK={min:+day_minutes,mode:time_mode||'auto'}}}catch(_){}const out=data.map(r=>r.merchant?shopFromDb(r.no,r.merchant):rentShop(r.no));dbWhy='';return out}catch(e){dbWhy=String(e&&e.message||e);return null}}
 function dbWarn(on){let el=$('dbWarn');if(!on){if(el)el.remove();return}if(!el){el=document.createElement('div');el.id='dbWarn';el.style.cssText='position:fixed;left:50%;top:max(70px,calc(env(safe-area-inset-top) + 64px));transform:translateX(-50%);z-index:30;max-width:92vw;background:#b3261e;color:#fff;padding:10px 14px;border-radius:12px;font:600 14px/1.4 system-ui,sans-serif;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.3)';document.body.appendChild(el)}
  el.innerHTML='连不上资料库，现在看到的是示范摊位，不是真的商家。<br><small style="font-weight:400">'+esc(dbWhy||'')+' · 正在重试…</small> <button style="margin-left:6px;border:0;border-radius:8px;padding:4px 10px;font:inherit;font-weight:700" onclick="location.reload()">刷新</button>'}
 let dbRetry=null;function dbFailed(){if(!CFG.url||!CFG.key)return;dbWarn(true);clearTimeout(dbRetry);dbRetry=setTimeout(async()=>{const d=await loadDb();if(d){subscribe();if(!modalOpen){dbWarn(false);lastJson=JSON.stringify(d)+JSON.stringify(FESTCFG);SHOPS=d;clearWorld();buildWorld()}else{pendingRefresh=true}}else dbFailed()},6000)}
