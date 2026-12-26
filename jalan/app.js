@@ -19,6 +19,7 @@ let me=null,admin=false,stalls=[],view='shops',orders=[],newCount=0;
 const OST={new:'新订单',accepted:'已接单',packing:'打包中',shipped:'已寄出',delivered:'已送达',done:'已完成',cancelled:'已取消'};
 const OCHIP={new:'pending',accepted:'demo',packing:'demo',shipped:'demo',delivered:'demo',done:'approved',cancelled:'rejected'};
 const OSTEP={new:'已下单',accepted:'已接单',packing:'打包中',shipped:'已寄出',delivered:'已送达',done:'已完成',cancelled:'已取消'};
+const REWARDS=[['flag','彩旗',1,'招牌上方挂一串彩色小旗'],['lantern','红灯笼',3,'摊位两边各挂一个会亮的红灯笼'],['plant','门口盆栽',5,'摊位门口放两盆开花的盆栽'],['gold','金色招牌框',10,'招牌四周加金色边框'],['neon','霓虹灯招牌',20,'招牌外面一圈会闪的霓虹灯'],['star','人气之星',50,'帐篷顶上一颗会转的大星星']];
 const PRESET={accepted:['收到你的订单了，我们马上准备','订单收到了，预购的会尽快开始做'],packing:['正在帮你打包，会包得很稳','打包好了，很快就寄出'],
  shipped:['已经寄出，大概 2 到 3 天到','已经寄出，单号在上面，可以按「去查件」'],delivered:['包裹已经送到，请查收','放在门口了，记得拿哦'],done:['谢谢光临，喜欢的话给我们一个好评','谢谢支持，期待下次再见']};
 function orderLink(t){return location.href.split('?')[0].split('#')[0].replace(/[^/]*$/,'')+'order.html?t='+encodeURIComponent(t)}
@@ -77,7 +78,7 @@ async function loadStalls(){const {data}=await sb.from('stalls').select('no,merc
 async function render(){if(!me)return;
  await loadStalls();
  if(MODE==='admin'){if(!admin){app.innerHTML=`<h2>管理后台</h2><div class="card"><p>这个账号（${esc(me.email)}）不是管理员，进不了管理后台。</p><p class="note">商家请用<a href="merchant.html">商家后台</a>。要换账号，按右上角「登出」。</p></div>`;return}
-  const {data,error}=await sb.rpc('admin_list_merchants');all=data||[];const adm=await sb.rpc('admin_list_admins');const oerr=await loadOrders(null);
+  const {data,error}=await sb.rpc('admin_list_merchants');all=data||[];const adm=await sb.rpc('admin_list_admins');let fest={};try{const f=await sb.from('festival').select('*').eq('id',1).maybeSingle();fest=f.error?{err:/festival|relation|schema/i.test(f.error.message)?'节庆设定要先在 Supabase 跑 step8.sql 才能用。':f.error.message}:(f.data||{err:'要先在 Supabase 跑 step8.sql 才能用。'})}catch(e){fest={err:String(e.message||e)}}const oerr=await loadOrders(null);
   const grid=stalls.map(s=>{const m=all.find(x=>x.id===s.merchant_id);return `<div class="row"><div class="tx"><b>${s.no} 号 · ${m?esc(m.name):'开放进驻'}</b><small>${m?esc(m.owner_email||'没有店主'):'空摊位'}</small></div>${m?`<button class="btn small ghost" data-a="manage" data-id="${esc(m.id)}">管理</button>`:''}</div>`}).join('');
   const waiting=all.filter(m=>m.status==='pending');
   app.innerHTML=`<p class="note" style="margin:4px 2px 0">管理员：${esc(me.email)}</p>
@@ -89,6 +90,12 @@ async function render(){if(!me)return;
    <small>${m.stall?m.stall+' 号摊位':'还没分摊位'}${m.wanted_stall&&!m.stall?' · 想要 '+m.wanted_stall+' 号':''} · ${esc(m.owner_email||'没有店主')}${m.whatsapp?' · '+esc(fmtWa(m.whatsapp)):''}</small></div>
    <button class="btn small" data-a="manage" data-id="${esc(m.id)}">管理</button></div>`).join(''):'<p class="empty">还没有商家</p>'}</div>
    <div class="card"><b>摊位数量</b><p class="note">现在有 ${stalls.length} 个摊位，其中 ${stalls.filter(s=>!s.merchant_id).length} 个开放进驻。</p><div class="two"><input id="stallN" type="number" min="1" max="40" value="${stalls.length}"><button class="btn" data-a="stallN">改摊位数</button></div><p class="note">只能加，不会删掉已有的摊位。</p></div>
+   <h2>节庆市集</h2>${fest.err?`<div class="card"><p class="note">${esc(fest.err)}</p></div>`:`<div class="card"><p class="note" style="margin-top:0">小街最东边的节庆广场：舞台看板的字、两个精选摊位都在这里改。改好按保存，小街马上更新。</p>
+   <label for="fOn">节庆广场</label><select id="fOn"><option value="1" ${fest.is_on?'selected':''}>打开</option><option value="0" ${fest.is_on?'':'selected'}>关掉</option></select>
+   <label for="fTitle">看板大字（最多 20 字）</label><input id="fTitle" maxlength="20" value="${esc(fest.title||'')}">
+   <label for="fSub">看板小字（最多 40 字）</label><input id="fSub" maxlength="40" value="${esc(fest.sub||'')}" placeholder="例如：本周末草莓节，全场摊位有优惠">
+   <label>精选摊位（不选就自动挑前面两个有商家的摊位）</label><div class="two">${[0,1].map(j=>`<select id="fF${j}"><option value="">自动</option>${stalls.filter(x=>x.merchant_id).map(x=>{const mm=all.find(y=>y.id===x.merchant_id);return `<option value="${x.no}" ${(fest.featured||[])[j]===x.no?'selected':''}>${x.no} 号 · ${esc(mm?mm.name:'')}</option>`}).join('')}</select>`).join('')}</div>
+   <button class="btn full" data-a="festSave">保存节庆设定</button><p class="msg" id="fMsg"></p></div>`}
    <h2>管理员</h2><div class="card">${adm.error?`<p class="note">要先在 Supabase 跑 step3.sql，这里才能用。</p>`:(adm.data||[]).map(x=>`<div class="row"><div class="tx"><b>${esc(x.email)}</b>${x.email===me.email?'<small>你自己</small>':''}</div>${(adm.data||[]).length>1?`<button class="btn small red" data-a="rmAdmin" data-email="${esc(x.email)}">移除</button>`:''}</div>`).join('')}
    ${adm.error?'':`<label for="newAdmin">新增管理员（对方要先在商家后台注册）</label><div class="two"><input id="newAdmin" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="addAdmin">新增</button></div><p class="msg" id="admMsg"></p>`}</div>`;return}
  const {data}=await sb.from('merchants').select('*').eq('owner',me.id).order('created_at');
@@ -111,6 +118,9 @@ app.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)
  if(a==='new')openNew();
  if(a==='edit')openEditor(b.dataset.id);
  if(a==='manage')openManage(b.dataset.id);
+ if(a==='festSave'){const msg=$('fMsg');const fe=[$('fF0').value,$('fF1').value].filter(Boolean).map(Number);
+  const r=await sb.rpc('admin_set_festival',{f_on:$('fOn').value==='1',f_title:$('fTitle').value,f_sub:$('fSub').value,f_featured:[...new Set(fe)]});
+  if(r.error){msg.className='msg err';msg.textContent=r.error.message;return}msg.className='msg ok';msg.textContent='保存好了，小街上的节庆广场已经更新。';toast('节庆设定保存好了');return}
  if(a==='addAdmin'||a==='rmAdmin'){const em=a==='addAdmin'?$('newAdmin').value.trim():b.dataset.email;if(!em)return;if(a==='rmAdmin'&&!confirm('确定把 '+em+' 移出管理员？'))return;
   const r=await sb.rpc(a==='addAdmin'?'admin_add_admin':'admin_remove_admin',a==='addAdmin'?{new_email:em}:{old_email:em});
   if(r.error){const m=$('admMsg');if(m){m.className='msg err';m.textContent=r.error.message}else alert(r.error.message);return}
@@ -132,7 +142,7 @@ async function openEditor(id){const {data:m,error}=await sb.from('merchants').se
  const [{data:pr},{data:fq}]=await Promise.all([sb.from('products').select('*').eq('merchant_id',id).order('sort').order('created_at'),sb.from('faqs').select('*').eq('merchant_id',id).order('sort')]);
  ed={m,pr:pr||[],fq:fq||[],dy:[]};if(m.decor==='grocery'){const {data:dy}=await sb.from('farm_diary').select('*').eq('merchant_id',id).order('created_at');ed.dy=dy||[]}edTab='sign';stack=[];open(editorHtml());onBack=null}
 function editorHtml(){const m=ed.m,c=isHex(m.color)?m.color:'#2f7a4f';const assigned=stalls.find(s=>s.merchant_id===m.id);
- const tabs=`<div class="tabs"><button data-et="sign" class="${edTab==='sign'?'on':''}">招牌</button><button data-et="prod" class="${edTab==='prod'?'on':''}">产品 ${ed.pr.length}</button><button data-et="faq" class="${edTab==='faq'?'on':''}">问答 ${ed.fq.length}</button>${m.decor==='grocery'?`<button data-et="diary" class="${edTab==='diary'?'on':''}">菜园日记</button>`:''}</div>`;
+ const tabs=`<div class="tabs"><button data-et="sign" class="${edTab==='sign'?'on':''}">招牌</button><button data-et="prod" class="${edTab==='prod'?'on':''}">产品 ${ed.pr.length}</button><button data-et="faq" class="${edTab==='faq'?'on':''}">问答 ${ed.fq.length}</button>${m.decor==='grocery'?`<button data-et="diary" class="${edTab==='diary'?'on':''}">菜园日记</button>`:''}<button data-et="reward" class="${edTab==='reward'?'on':''}">奖励</button></div>`;
  let body='';
  if(edTab==='sign')body=`<div class="prev" id="prev"><div class="tent" style="background:${c}"></div><div class="sign" style="${signCss(m)}"><b id="pvName">${esc(m.name)}</b><small id="pvTag">${esc(m.tag)}</small></div><div class="counter" style="background:${c};opacity:.85"></div></div>
   <form id="signF" class="card" style="margin-top:12px">
@@ -148,6 +158,11 @@ function editorHtml(){const m=ed.m,c=isHex(m.color)?m.color:'#2f7a4f';const assi
   <button class="btn full">保存招牌</button><p class="msg" id="sMsg"></p></form>`;
  if(edTab==='prod')body=`<div class="card">${ed.pr.length?ed.pr.map(p=>`<div class="row"><div class="th" style="${p.photo_url?`background-image:url('${esc(p.photo_url)}')`:''}"></div><div class="tx"><b>${esc(p.name)}</b><small>${p.draft?'<span class="chip demo">草稿</span> ':p.active===false?'<span class="chip rejected">已下架</span> ':p.kind!=='preorder'&&p.stock===0?'<span class="chip pending">卖完了</span> ':''}${p.kind==='preorder'?'<span class="chip approved">预购</span> ':''}${p.photo_url&&!p.shot_at?'<span class="chip rejected">非实拍</span> ':''}${p.price==null?'价格面谈':'RM'+(+p.price)}${p.kind!=='preorder'&&p.stock!=null?' · 剩 '+p.stock+' 个':''}${p.kind==='preorder'&&p.lead_days?' · 约 '+p.lead_days+' 天':''}</small></div>${p.draft?`<button class="btn small" data-a="ppub" data-id="${esc(p.id)}">发布</button>`:`<button class="btn small ghost" data-a="ptog" data-id="${esc(p.id)}">${p.active===false?'上架':'下架'}</button>`}<button class="btn small ghost" data-a="pedit" data-id="${esc(p.id)}">改</button></div>`).join(''):'<p class="empty">还没有产品</p>'}</div>
   <div class="two"><button class="btn" data-a="padd">＋ 加一个产品</button><button class="btn ghost" data-a="pbatch">批量上架（最多 10 张）</button></div><p class="note">最多 50 个产品。价钱空着，客人会看到「价格面谈」。照片上传时会读出拍摄时间，读得到的盖「小街实拍」印章，读不到的标「非实拍」。截图和 WhatsApp 转来的照片通常读不到。</p>`;
+ if(edTab==='reward'){const rw=ed.rw;if(!rw)body='<div class="card"><p class="note">正在读取奖励…</p></div>';else if(rw.err)body=`<div class="card"><p class="note">${esc(rw.err)}</p></div>`;else{const on=new Set(m.decos||[]),un=new Set(rw.unlocked||[]);
+  const nxt=REWARDS.find(r=>!un.has(r[0]));
+  body=`<div class="card"><b>完成 ${rw.count} 张订单</b><p class="note" style="margin:4px 0 0">顾客按「我收到了」或订单自动完成，都算一张。${nxt?'再完成 '+(nxt[2]-rw.count)+' 张，就能解锁「'+esc(nxt[1])+'」。':'所有装饰都解锁了！'}</p></div>
+  <div class="card">${REWARDS.map(([k,n,need,d])=>{const u=un.has(k),o=on.has(k);return `<div class="row"><div class="rwic ${u?'':'lock'}">${u?(o?'✓':'★'):'🔒'}</div><div class="tx"><b>${esc(n)}</b><small>${esc(d)} · ${u?'已解锁':'完成 '+need+' 张订单解锁'}</small></div>${u?`<button class="btn small ${o?'ghost':''}" data-a="deco" data-k="${k}">${o?'拿下来':'挂上去'}</button>`:''}</div>`}).join('')}</div>
+  <p class="note">挂上去以后，小街上你的摊位马上会出现这个装饰。</p>`}}
  if(edTab==='diary')body=`<div class="card">${(ed.dy||[]).length?ed.dy.map(d=>`<div class="row"><div class="th" style="background-image:url('${esc(d.photo_url)}')"></div><div class="tx"><b>${esc(d.crop)} · ${esc(new Date(d.shot_at||d.created_at).toLocaleDateString('zh-CN'))}</b><small>${d.shot_at?'':'<span class="chip rejected">非实拍</span> '}${esc(d.note)}</small></div><button class="btn small red" data-a="ddel" data-id="${esc(d.id)}">删除</button></div>`).join(''):'<p class="empty">还没有日记</p>'}</div>
   <form id="diaryF" class="card"><b>加一条菜园日记</b><label for="dCrop">哪一种菜（顾客在菜园点那块地会看到）</label><select id="dCrop"><option>高丽菜</option><option>生菜</option><option>番茄</option></select>
   <label for="dFile">照片（最好用手机直接拍）</label><input id="dFile" type="file" accept="image/*" required>
@@ -156,6 +171,8 @@ function editorHtml(){const m=ed.m,c=isHex(m.color)?m.color:'#2f7a4f';const assi
  if(edTab==='faq')body=`<div class="card">${ed.fq.length?ed.fq.map(f=>`<div class="row"><div class="tx"><b>${esc(f.q)}</b><small>${esc(f.a)}</small></div><button class="btn small ghost" data-a="fedit" data-id="${esc(f.id)}">改</button></div>`).join(''):'<p class="empty">还没有问答</p>'}</div>
   <button class="btn full" data-a="fadd">＋ 加问答</button><p class="note">客人在店里点「问店家」会看到这些问题，点一下就有你的回答。最多 10 个。</p>`;
  return head('布置：'+m.name)+`<div class="sbd">${tabs}${body}<button class="btn full red" data-a="mdel">删除这个摊位</button></div>`}
+async function loadRw(){const id=ed.m.id;let r;try{r=await sb.rpc('my_rewards',{mid:id})}catch(e){r={error:e}}if(!ed||ed.m.id!==id)return;
+ ed.rw=r.error?{err:/my_rewards|function|schema/i.test(r.error.message||'')?'奖励要先在 Supabase 跑 step8.sql 才能用。':'读不到奖励：'+r.error.message}:r.data;if(edTab==='reward')reEd()}
 function reEd(){const st=sheet.querySelector('.sbd')?.scrollTop||0;stack[stack.length-1]=editorHtml();sheet.innerHTML=stack[stack.length-1];const sb2=sheet.querySelector('.sbd');if(sb2)sb2.scrollTop=st}
 onBack=null;
 
@@ -214,18 +231,23 @@ function manageHtml(){const m=mg;const opts=stalls.map(s=>{const who=s.merchant_
  <button class="btn full" data-a="assign">确定摊位</button>
  <div class="two" style="margin-top:10px"><button class="btn ghost" data-a="reject">不通过</button><button class="btn ghost" data-a="mgEdit">布置这个摊位</button></div>
  <label for="mgOwner">把这个摊位转给别的账号</label><div class="two"><input id="mgOwner" type="email" placeholder="对方注册用的邮箱"><button class="btn" data-a="owner">转过去</button></div><p class="note">对方要先在商家后台注册。转过去以后，对方登录商家后台就能布置这个摊位。</p>
+ <label for="mgBonus">送奖励单数（测试或奖励商家用，会加在完成订单数上）</label><div class="two"><input id="mgBonus" type="number" min="0" max="1000" inputmode="numeric" placeholder="${mg.rwc!=null?'现在算 '+mg.rwc+' 张':'例如 10'}"><button class="btn" data-a="bonus">设定</button></div>
  <p class="msg" id="mgMsg"></p></div></div>`}
-function openManage(id){mg=all.find(x=>x.id===id);if(!mg)return;stack=[];open(manageHtml())}
+function openManage(id){mg=all.find(x=>x.id===id);if(!mg)return;stack=[];open(manageHtml());sb.rpc('my_rewards',{mid:id}).then(r=>{if(!r.error&&r.data&&mg&&mg.id===id){mg.rwc=r.data.count;const i=$('mgBonus');if(i)i.placeholder='现在算 '+r.data.count+' 张'}},()=>{})}
 
 /* ---------- 弹窗里的按钮和表单 ---------- */
 sheet.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.a==='close'){close();return}
- if(b.dataset.et){edTab=b.dataset.et;reEd();return}
+ if(b.dataset.et){edTab=b.dataset.et;reEd();if(edTab==='reward')loadRw();return}
  if(b.dataset.col){ed.m.color=b.dataset.col;livePrev();sheet.querySelectorAll('[data-col]').forEach(x=>x.classList.toggle('on',x===b));$('eCol').value=b.dataset.col;return}
  if(b.dataset.ss){ed.m.sign_style=b.dataset.ss;sheet.querySelectorAll('[data-ss]').forEach(x=>x.classList.toggle('on',x===b));livePrev();return}
  if(b.dataset.kind){pKind=b.dataset.kind;sheet.querySelectorAll('[data-kind]').forEach(x=>x.classList.toggle('on',x===b));$('stockBox').hidden=pKind==='preorder';$('leadBox').hidden=pKind!=='preorder';return}
  if(b.dataset.dc){ed.m.decor=b.dataset.dc;sheet.querySelectorAll('[data-dc]').forEach(x=>x.classList.toggle('on',x===b));return}
  const a=b.dataset.a;
+ if(a==='deco'){const k=b.dataset.k,cur=new Set(ed.m.decos||[]);cur.has(k)?cur.delete(k):cur.add(k);b.disabled=true;
+  const {data,error}=await sb.from('merchants').update({decos:[...cur]}).eq('id',ed.m.id).select().single();
+  if(error){b.disabled=false;toast(/decos|column/i.test(error.message)?'奖励要先在 Supabase 跑 step8.sql 才能用。':'没有成功：'+error.message,true);return}
+  ed.m=data;reEd();toast(cur.has(k)?'挂上去了，小街上马上看得到':'拿下来了');return}
  if(a==='padd'){pId=null;pPhoto=null;open(prodHtml(null));onBack=reEd;return}
  if(a==='ppub'){const {data,error}=await sb.from('products').update({draft:false,active:true}).eq('id',b.dataset.id).select().single();if(error){alert(error.message);return}ed.pr=ed.pr.map(x=>x.id===data.id?data:x);reEd();return}
  if(a==='ddel'){if(!confirm('确定删除这条日记？'))return;const {error}=await sb.from('farm_diary').delete().eq('id',b.dataset.id);if(error){alert(error.message);return}ed.dy=ed.dy.filter(x=>x.id!==b.dataset.id);reEd();return}
@@ -242,6 +264,9 @@ sheet.addEventListener('click',async e=>{const b=e.target.closest('button');if(!
  if(a==='pdel'){if(!confirm('确定删除这个产品？'))return;const {error}=await sb.from('products').delete().eq('id',pId);if(error){$('pMsg').textContent=error.message;return}ed.pr=ed.pr.filter(p=>p.id!==pId);close();return}
  if(a==='fdel'){if(!confirm('确定删除这个问答？'))return;const {error}=await sb.from('faqs').delete().eq('id',fId);if(error){$('fMsg').textContent=error.message;return}ed.fq=ed.fq.filter(f=>f.id!==fId);close();return}
  if(a==='mdel'){if(!confirm('确定删除「'+ed.m.name+'」？产品和问答也会一起删掉。'))return;const {error}=await sb.from('merchants').delete().eq('id',ed.m.id);if(error){alert(error.message);return}closeAll();return}
+ if(a==='bonus'){const msg=$('mgMsg'),n=parseInt($('mgBonus').value,10);if(isNaN(n)||n<0){msg.className='msg err';msg.textContent='请填 0 到 1000 的数字';return}
+  const r=await sb.rpc('admin_set_bonus',{mid:mg.id,n});if(r.error){msg.className='msg err';msg.textContent=/admin_set_bonus|function|schema/i.test(r.error.message)?'要先在 Supabase 跑 step8.sql 才能用。':r.error.message;return}
+  const c=await sb.rpc('my_rewards',{mid:mg.id});msg.className='msg ok';msg.textContent='好了，现在算 '+(c.data?c.data.count:'?')+' 张完成订单。商家在「奖励」页就能挂上解锁的装饰。';return}
  if(a==='assign'||a==='reject'||a==='owner'){const msg=$('mgMsg');msg.className='msg';msg.textContent='请稍等…';let r;
   if(a==='assign'){const v=$('mgStall').value;r=await sb.rpc('admin_assign',{mid:mg.id,stall_no:v?+v:null})}
   if(a==='reject')r=await sb.rpc('admin_set_status',{mid:mg.id,new_status:'rejected'});

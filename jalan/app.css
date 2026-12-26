@@ -79,3 +79,5 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--tea);outline-off
 .card.soft{background:#f6f9f7;box-shadow:none;border:1px solid #e1e9e3}
 .note.ok{color:#1e7a4f;font-weight:600}.note.err{color:#b3261e}
 .qrbox{text-align:center;margin-top:8px}.qrbox svg{width:200px;height:200px;background:#fff;border-radius:8px}
+.rwic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#fff3c4;color:#8a5a00;font-weight:800;flex-shrink:0}.rwic.lock{background:#eceff0;color:#888;font-size:18px}
+.msg.ok{color:#1e7a4f}
