@@ -47,6 +47,6 @@ async function camera(video,onCode,onErr){let stopped=false,stream=null,rd=null;
    const loop=async()=>{if(stopped)return;try{const r=await det.detect(video);const c=pick(r.map(x=>x.rawValue));if(c){stop();onCode(c);return}}catch(_){}setTimeout(loop,180)};loop();return stop}
   const Z=await loadZx();rd=new Z.BrowserMultiFormatReader();
   await rd.decodeFromConstraints({video:{facingMode:{ideal:'environment'}}},video,(res)=>{if(stopped||!res)return;const c=pick([res.getText()]);if(c){stop();onCode(c)}});
-  return stop}catch(e){stop();onErr&&onErr(e&&e.name==='NotAllowedError'?'没有相机权限。请在浏览器允许使用相机，或改用「面单照片」。':'打不开相机：'+(e.message||e));return stop}}
+  return stop}catch(e){stop();onErr&&onErr(e&&e.name==='NotAllowedError'?'没有相机权限。请在浏览器允许使用相机，或改用「面单照片」。':e&&(e.name==='NotFoundError'||e.name==='OverconstrainedError'||/not found|no device/i.test(e.message||''))?'这台机器没有相机。可以按「在电脑上？用手机扫」，或者选一张面单照片。':'打不开相机：'+(e.message||e));return stop}}
 window.JalanScan={COURIERS,courierOf,guess,pick,fromFile,camera};
 })();

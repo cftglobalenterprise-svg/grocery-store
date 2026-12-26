@@ -324,7 +324,7 @@ function courierOpts(sel){return '<option value="">选快递公司</option>'+Jal
 function stopScanWatch(){try{scanSub&&sb.removeChannel(scanSub)}catch(_){}scanSub=null;clearInterval(scanTimer);scanTimer=null;try{scanStop&&scanStop()}catch(_){}scanStop=null}
 function openStep(id,st){const o=orders.find(x=>x.id===id);if(!o)return;stopScanWatch();stepFile=null;stepUrl=null;
  const ps=PRESET[st]||[];const fine=window.matchMedia&&matchMedia('(pointer:fine)').matches;
- open(`${head('#'+o.no+' 改成「'+OST[st]+'」')}<form id="stepF" data-id="${esc(id)}" data-s="${esc(st)}">
+ open(`${head('#'+o.no+' 改成「'+OST[st]+'」')}<div class="sbd"><form id="stepF" data-id="${esc(id)}" data-s="${esc(st)}">
   ${st==='shipped'?`<div class="card soft"><b>快递和单号</b>
    <label for="sCour">快递公司</label><select id="sCour">${courierOpts('')}</select>
    <label for="sTrk">追踪单号</label><input id="sTrk" maxlength="60" autocomplete="off" placeholder="可以扫条码，也可以自己打">
@@ -335,7 +335,7 @@ function openStep(id,st){const o=orders.find(x=>x.id===id);if(!o)return;stopScan
   <label for="sPhoto">${st==='packing'?'打包照片':st==='shipped'?'寄出照片（面单照片会自动放在这里）':st==='delivered'?'送达照片':'照片'}（可以不放）</label><input id="sPhoto" type="file" accept="image/*"><p class="note" id="sShot">顾客会在订单页看到这张照片。手机直接拍的照片会有「小街实拍」印章。</p>
   <label for="sMemo">给顾客的话（可以不填）</label>${ps.length?`<div class="chips">${ps.map(p=>`<button type="button" class="chipbtn" data-a="preset" data-t="${esc(p)}">${esc(p)}</button>`).join('')}</div>`:''}
   <input id="sMemo" maxlength="120" placeholder="点上面的现成句子，或者自己写">
-  <button class="btn full" type="submit" style="margin-top:12px">确定，改成「${esc(OST[st])}」</button><p class="msg" id="sMsg"></p></form>`);
+  <button class="btn full" type="submit" style="margin-top:12px">确定，改成「${esc(OST[st])}」</button><p class="msg" id="sMsg"></p></form></div>`);
  onBack=null}
 function setCode(code,from){const t=$('sTrk');if(!t||!code)return;t.value=code;const g=JalanScan.guess(code),c=$('sCour');if(g&&c&&!c.value)c.value=g;const n=$('scanNote');if(n){n.className='note ok';n.textContent=(from||'读到')+'单号：'+code+(g?'，看起来是 '+g:'')+'。请核对一次再按确定。'}}
 function setLabelPhoto(fileOrUrl,shot){const n=$('sShot');if(typeof fileOrUrl==='string'){stepUrl={url:fileOrUrl,shot:shot||null};stepFile=null;if(n)n.textContent='手机传来的面单照片会当寄出照片'+(shot?'（有拍摄时间，会盖实拍印章）':'（没有拍摄时间，会显示非实拍）')+'。';return}
