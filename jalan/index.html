@@ -1030,11 +1030,12 @@ async function refresh(){if(modalOpen){pendingRefresh=true;return}const d=await 
 function subscribe(){if(!sb||window.__subd)return;window.__subd=1;sb.channel('street').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rt);rt=setTimeout(refresh,900)}).subscribe()}
 
 /* ===== 顾客账号：登入、选人物、我的主页 ===== */
+const RECOVERY=typeof location!=='undefined'&&/type=recovery/.test(location.hash||'');
 const ACC={user:null,prof:null,orders:null,view:'me',step:1,draft:null,back:null,authTab:'login',msg:'',err:false};
 const OSTN={new:'等店家接单',accepted:'已接单',packing:'打包中',shipped:'已寄出',delivered:'已送达',done:'已完成',cancelled:'已取消'};
 async function acctInit(){if(!sb||!sb.auth)return;try{const {data}=await sb.auth.getSession();ACC.user=data.session?data.session.user:null;if(ACC.user)await acctLoad()}catch(_){}
- if(!window.__authsub&&sb.auth){window.__authsub=1;sb.auth.onAuthStateChange((ev,ss)=>{if(ev==='SIGNED_OUT'){ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf()}else if(ss&&ss.user&&(!ACC.user||ACC.user.id!==ss.user.id)){ACC.user=ss.user;acctLoad().then(()=>{if(modalOpen&&cur===-7)renderMe()})}})}
- meBtnUpd()}
+ if(!window.__authsub&&sb.auth){window.__authsub=1;sb.auth.onAuthStateChange((ev,ss)=>{if(ev==='PASSWORD_RECOVERY'&&ss&&ss.user){ACC.user=ss.user;setTimeout(()=>openMe('newpw'),400);return}if(ev==='SIGNED_OUT'){ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf()}else if(ss&&ss.user&&(!ACC.user||ACC.user.id!==ss.user.id)){ACC.user=ss.user;acctLoad().then(()=>{if(modalOpen&&cur===-7)renderMe()})}})}
+ meBtnUpd();if(RECOVERY&&ACC.user)setTimeout(()=>openMe('newpw'),400)}
 async function acctLoad(){try{const r=await sb.from('customers').select('*').eq('id',ACC.user.id).maybeSingle();ACC.prof=r.error?null:r.data;ACC.noTable=!!(r.error&&/customers|relation|schema/i.test(r.error.message))}catch(_){ACC.prof=null}
  if(ACC.prof&&!URLCHAR)setPlayer(ACC.prof.player_char,ACC.prof.pet);
  try{const toks=pastOrders().map(o=>o.tok).filter(Boolean).slice(0,30);if(toks.length)sb.rpc('claim_orders',{toks}).then(()=>{},()=>{})}catch(_){}
@@ -1052,7 +1053,11 @@ function renderMe(){const v=ACC.view;let h='';
   <div class="sbody" id="sbody"><form id="meAuth" class="meform"><label class="l" for="meEm">邮箱</label><div class="ask2"><input id="meEm" type="email" autocomplete="email" required placeholder="例如 abc@gmail.com"></div>
   <label class="l" for="mePw">密码${su?'（至少 6 位，自己记好）':''}</label><div class="ask2"><input id="mePw" type="password" minlength="6" required autocomplete="${su?'new-password':'current-password'}"></div>
   <button class="main">${su?'注册':'登入'}</button></form><p class="${ACC.err?'err':'note'}" id="meMsg">${esc(ACC.msg||'')}</p>
-  <p class="note">逛街不用登入。下单要先登入，订单才会记在你的账号里。</p></div>`}
+  ${su?'':'<button class="lnk" data-m="forgot">忘记密码？</button>'}<p class="note">逛街不用登入。下单要先登入，订单才会记在你的账号里。</p></div>`}
+ else if(v==='forgot'){h=meHead('忘记密码','我们会寄一个重设密码的链接到你的邮箱')+`<div class="sbody" id="sbody"><form id="meForgot" class="meform"><label class="l" for="meEm2">注册用的邮箱</label><div class="ask2"><input id="meEm2" type="email" autocomplete="email" required></div>
+  <button class="main">寄重设链接</button><button type="button" class="main" data-m="toLogin" style="background:var(--soft);color:var(--ink)">回去登入</button></form><p class="note" id="meMsg"></p></div>`}
+ else if(v==='newpw'){h=meHead('设新密码','设好以后，下次用新密码登入')+`<div class="sbody" id="sbody"><form id="meNewPw" class="meform"><label class="l" for="mePw2">新密码（至少 6 位）</label><div class="ask2"><input id="mePw2" type="password" minlength="6" required autocomplete="new-password"></div>
+  <button class="main">保存新密码</button></form><p class="note" id="meMsg"></p></div>`}
  else if(v==='pick'){const d=ACC.draft,first=!ACC.prof;
   h=meHead(first?'选你的人物':'换人物',first?'第 1 步，共 2 步：在小街上大家会看到这个人物':'选好按保存，马上换')+`<div class="sbody" id="sbody"><div class="chargrid">${Object.keys(CHARS).map(k=>charCard(k,d.c===k)).join('')}</div>
   <label class="petrow"><input type="checkbox" id="mePet" ${d.p?'checked':''}> 带小狗一起逛街</label>
@@ -1081,11 +1086,17 @@ sheet.addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if
   b.disabled=true;try{await saveProfile({player_char:ACC.draft.c,pet:ACC.draft.p});setPlayer(ACC.draft.c,ACC.draft.p);ACC.draft=null;openMe('me')}catch(er){b.disabled=false;$('meMsg').textContent=er.message||String(er)}return}
  if(m==='toPick'){ACC.draft=null;openMe('pick');return}
  if(m==='toInfo'){openMe('info');return}
+ if(m==='forgot'){ACC.view='forgot';renderMe();return}
+ if(m==='toLogin'){ACC.view='login';ACC.msg='';renderMe();return}
  if(m==='toMe'){ACC.draft=null;openMe('me');return}
  if(m==='out'){await sb.auth.signOut();ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf();ACC.msg='已经登出';ACC.err=false;ACC.authTab='login';openMe('login');return}
  if(m==='addr'){const s=SHOPS[cur];if(!s||!ACC.prof)return;const t=(S.notes[s.id]||'').trim();S.notes[s.id]=(t?t+'\n':'')+'寄到：'+ACC.prof.address;const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
 });
-sheet.addEventListener('submit',async e=>{const f=e.target;if(f.id!=='meAuth'&&f.id!=='meInfo')return;e.preventDefault();e.stopImmediatePropagation();const out=$('meMsg'),btn=f.querySelector('button.main');
+sheet.addEventListener('submit',async e=>{const f=e.target;if(!['meAuth','meInfo','meForgot','meNewPw'].includes(f.id))return;e.preventDefault();e.stopImmediatePropagation();const out=$('meMsg'),btn=f.querySelector('button.main');
+ if(f.id==='meForgot'){btn.disabled=true;out.className='note';out.textContent='请稍等…';let r;try{r=await sb.auth.resetPasswordForEmail($('meEm2').value.trim(),{redirectTo:location.href.split('#')[0].split('?')[0]})}catch(er){r={error:er}}btn.disabled=false;
+  if(r.error){out.className='err';out.textContent=authErr2(r.error.message||String(r.error));return}out.textContent='如果这个邮箱有注册，几分钟内会收到重设链接。没收到请看看垃圾邮件。';return}
+ if(f.id==='meNewPw'){btn.disabled=true;let r;try{r=await sb.auth.updateUser({password:$('mePw2').value})}catch(er){r={error:er}}btn.disabled=false;if(r.error){out.className='err';out.textContent=authErr2(r.error.message||String(r.error));return}
+  try{history.replaceState(null,'',location.href.split('#')[0])}catch(_){}ACC.msg='新密码设好了';await acctLoad();openMe();return}
  if(f.id==='meAuth'){const email=$('meEm').value.trim(),password=$('mePw').value;out.className='note';out.textContent='请稍等…';btn.disabled=true;
   let r;try{r=ACC.authTab==='signup'?await sb.auth.signUp({email,password,options:{emailRedirectTo:location.href.split('#')[0].split('?')[0]}}):await sb.auth.signInWithPassword({email,password})}catch(er){r={error:er}}
   btn.disabled=false;if(r.error){out.className='err';out.textContent=authErr2(r.error.message||String(r.error));return}
