@@ -161,9 +161,9 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226r"></script>
+<script src="config.js?v=20261226s"></script>
 <script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226r';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261226s';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 </script>
@@ -551,10 +551,10 @@ const MODEL_STALLS=[4];/* 现在只有 4 号摊位试用新造型；其他样式
 function stallModel(s){if(!s.model&&!MODEL_STALLS.includes(+s.no))return null;const k='stall_'+stallStyle(s);if(!GLB[k])return null;const m=glbClone(k);const d=new Set(s.decos||[]);
  const pr=m.getObjectByName('Props'),bu=m.getObjectByName('Bunting');if(pr)pr.visible=!s.empty;if(bu)bu.visible=d.has('flag')&&!s.empty;m.userData.hasBunting=!!bu;return m}
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;(document.head||document.body).appendChild(sc)})}
-/* 人物：网址 ?char=alex 优先；登入的顾客用自己选的；没登入用开发者后台的设定；再没有就是女孩和小狗 */
+/* 人物：登入的顾客用自己账号选的；没登入的人看网址 ?char=，再来是开发者后台的设定，再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl';
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226r');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226r');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226r')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226s');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226s');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226s')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
@@ -1057,7 +1057,7 @@ async function acctInit(){if(!sb||!sb.auth)return;try{const {data}=await sb.auth
  if(!window.__authsub&&sb.auth){window.__authsub=1;sb.auth.onAuthStateChange((ev,ss)=>{if(ev==='PASSWORD_RECOVERY'&&ss&&ss.user){ACC.user=ss.user;setTimeout(()=>openMe('newpw'),400);return}if(ev==='SIGNED_OUT'){ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf()}else if(ss&&ss.user&&(!ACC.user||ACC.user.id!==ss.user.id)){ACC.user=ss.user;acctLoad().then(()=>{if(modalOpen&&cur===-7)renderMe()})}})}
  meBtnUpd();if(RECOVERY&&ACC.user)setTimeout(()=>openMe('newpw'),400)}
 async function acctLoad(){try{const r=await sb.from('customers').select('*').eq('id',ACC.user.id).maybeSingle();ACC.prof=r.error?null:r.data;ACC.noTable=!!(r.error&&/customers|relation|schema/i.test(r.error.message))}catch(_){ACC.prof=null}
- if(ACC.prof&&!URLCHAR)setPlayer(ACC.prof.player_char,ACC.prof.pet);
+ if(ACC.prof)setPlayer(ACC.prof.player_char,ACC.prof.pet);/* 登入的人一定用自己账号选的人物，网址的 ?char= 只给没登入的人用 */
  try{const toks=pastOrders().map(o=>o.tok).filter(Boolean).slice(0,30);if(toks.length)sb.rpc('claim_orders',{toks}).then(()=>{},()=>{})}catch(_){}
  meBtnUpd();liveSelf()}
 function meBtnUpd(){const b=$('meBtn');if(!b)return;const n=ACC.prof&&ACC.prof.display_name;b.textContent=ACC.user?(n?n.slice(0,4):'我'):'登入';b.classList.toggle('on',!!ACC.user)}
