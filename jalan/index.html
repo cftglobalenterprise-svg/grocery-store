@@ -130,7 +130,7 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 .pethd{margin:16px 2px 8px;font-size:15px;color:var(--mute)}.petgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.petc{border:2px solid var(--line);background:var(--soft);border-radius:16px;padding:8px;display:flex;align-items:center;gap:8px;color:var(--ink);font:inherit;font-size:16px;min-height:64px}.petc img,.petc .nop{width:48px;height:48px;object-fit:contain;flex:none}.petc .nop{display:grid;place-items:center;font-size:24px;color:var(--mute);border-radius:12px;background:var(--bg,rgba(0,0,0,.04))}.petc.on{border-color:#3b3f8f;box-shadow:0 0 0 3px rgba(59,63,143,.25)}.seg{display:grid;grid-template-columns:1fr 1fr;gap:0;border:2px solid var(--line);border-radius:14px;overflow:hidden}.seg button{border:0;background:var(--soft);color:var(--ink);font:inherit;font-size:16px;padding:12px 6px}.seg button.on{background:#3b3f8f;color:#fff}
 .mecard{background:var(--soft);border-radius:16px;padding:12px 14px;margin-bottom:12px}
 .mehd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.mehd b{font-size:16px}.mehd small{color:var(--mute)}
-.lnk{border:0;background:none;color:#3b3f8f;font:inherit;font-weight:700;padding:6px 0;min-height:36px}
+.lnk{border:0;background:none;color:#3b3f8f;font:inherit;font-weight:700;padding:6px 0;min-height:36px}.lastacc{display:flex;align-items:center;gap:12px;background:var(--soft);border-radius:16px;padding:10px 12px;margin-bottom:6px}.lastacc img{width:52px;height:68px;object-fit:contain}.lastacc span{display:flex;flex-direction:column;gap:2px}.lastacc b{font-size:18px}.lastacc small{color:var(--mute);font-size:13px}.remrow{display:flex;align-items:center;gap:10px;margin:12px 2px 0;font-size:15px}.remrow input{width:22px;height:22px;flex:none}
 .orow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}.orow:first-of-type{border-top:0}
 .orow .tx{flex:1;min-width:0}.orow .tx b{display:block}.orow .tx small{display:block;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.orow .am{font-weight:700;white-space:nowrap}
 .ost{flex-shrink:0;font-size:12px;font-weight:700;border-radius:10px;padding:3px 8px;background:#e6e8f5;color:#3c4681}.ost.new{background:#fff1c9;color:#8a6400}.ost.done{background:#d9f2e3;color:#1e6b43}.ost.cancelled{background:#fde4e7;color:#b0213a}
@@ -161,9 +161,9 @@ label.l{display:block;font-size:14px;font-weight:500;margin:12px 0 6px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"><\/script>')</script>
-<script src="config.js?v=20261226z"></script>
+<script src="config.js?v=20261228a"></script>
 <script>/* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226z';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261228a';window.__BUILD=BUILD;function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 </script>
@@ -618,7 +618,7 @@ function loadScript(src){return new Promise((ok,no)=>{const sc=document.createEl
 /* 人物：登入的顾客用自己账号选的；没登入的人看网址 ?char=，再来是开发者后台的设定，再没有就是女孩和小狗 */
 const URLCHAR=(()=>{const m=/[?&]char=([a-z]+)/.exec((typeof location!=='undefined'&&location.search)||'');return m&&Object.values(MODELS).some(o=>o.player===m[1])?m[1]:null})();let CHAR=URLCHAR||'girl',PET=CHAR==='girl',LEASH=false;
 const GLBA={},LOADING={};
-async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261226z');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261226z');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261226z')}
+async function loaderReady(){if(!THREE.GLTFLoader)await loadScript('lib/GLTFLoader.js?v=20261228a');if(!window.MeshoptDecoder)await loadScript('lib/meshopt_decoder.js?v=20261228a');if(!THREE.SkeletonUtils)await loadScript('lib/SkeletonUtils.js?v=20261228a')}
 function ensureModel(k){if(!k||!MODELS[k])return Promise.resolve(null);if(GLB[k])return Promise.resolve(GLB[k]);if(LOADING[k])return LOADING[k];
  return LOADING[k]=(async()=>{try{await loaderReady()}catch(_){return null}const L=new THREE.GLTFLoader();if(window.MeshoptDecoder)L.setMeshoptDecoder(window.MeshoptDecoder);
   return new Promise(done=>{try{L.load(MODELS[k].url,g=>{g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});if(MODELS[k].toon&&!MODELS[k].player&&!MODELS[k].pet&&!MODELS[k].hen)toonify(g.scene);GLB[k]=g.scene;GLBA[k]=g.animations||[];done(g.scene)},undefined,()=>done(null))}catch(_){done(null)}})})()}
@@ -1121,7 +1121,16 @@ function shopFromDb(no,m){const c=/^#[0-9a-f]{6}$/i.test(m.color)?m.color:'#2f7a
 let dbWhy='';
 async function loadDb(){if(!CFG.url||!CFG.key)return null;if(!window.supabase){dbWhy='资料库程式没有载入';return null}
  return Promise.race([loadDb2(),new Promise(r=>setTimeout(()=>{dbWhy=dbWhy||'资料库回应太慢';r(null)},10000))])}
-async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,storageKey:'jalan-cust',autoRefreshToken:true,detectSessionInUrl:true},realtime:{params:{eventsPerSecond:20}}});
+/* 登入资料放哪里：勾「记住我」（预设）就一直记在这部手机；没勾的话关掉网页就要重新登入 */
+const remember=()=>{try{return localStorage.getItem('jalan-remember')!=='0'}catch(_){return true}};
+const AUTH_STORE={getItem:k=>{try{return localStorage.getItem(k)??sessionStorage.getItem(k)}catch(_){return null}},
+ setItem:(k,v)=>{try{if(remember()){localStorage.setItem(k,v);sessionStorage.removeItem(k)}else{sessionStorage.setItem(k,v);localStorage.removeItem(k)}}catch(_){}},
+ removeItem:k=>{try{localStorage.removeItem(k)}catch(_){}try{sessionStorage.removeItem(k)}catch(_){}}};
+/* 上一个登入的账号（只记邮箱、称呼、人物，不记密码） */
+const lastAcc=()=>{try{return JSON.parse(localStorage.getItem('jalan-last')||'null')}catch(_){return null}};
+function saveLast(){try{if(!ACC.user||!remember())return;localStorage.setItem('jalan-last',JSON.stringify({email:ACC.user.email||'',name:(ACC.prof&&ACC.prof.display_name)||'',char:(ACC.prof&&ACC.prof.player_char)||CHAR}))}catch(_){}}
+const maskEm=e=>{const [a,b]=String(e||'').split('@');return b?(a.length<=3?a[0]+'**':a.slice(0,3)+'***')+'@'+b:e};
+async function loadDb2(){try{sb=sb||window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,storageKey:'jalan-cust',storage:AUTH_STORE,autoRefreshToken:true,detectSessionInUrl:true},realtime:{params:{eventsPerSecond:20}}});
   let {data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,stall_model,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no');
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,decos,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
   if(error)({data,error}=await sb.from('stalls').select('no,merchant:merchants(id,name,tag,color,sign_style,decor,greet,whatsapp,special,products(id,name,descr,price,photo_url,sort,active,stock,kind,lead_days,shot_at,draft),faqs(id,q,a,sort))').order('no'));
@@ -1143,9 +1152,13 @@ function subscribe(){if(!sb||window.__subd)return;window.__subd=1;sb.channel('st
 const RECOVERY=typeof location!=='undefined'&&/type=recovery/.test(location.hash||'');
 const ACC={user:null,prof:null,orders:null,view:'me',step:1,draft:null,back:null,authTab:'login',msg:'',err:false};
 const OSTN={new:'等店家接单',accepted:'已接单',packing:'打包中',shipped:'已寄出',delivered:'已送达',done:'已完成',cancelled:'已取消'};
-async function acctInit(){if(!sb||!sb.auth)return;try{const {data}=await sb.auth.getSession();ACC.user=data.session?data.session.user:null;if(ACC.user)await acctLoad()}catch(_){}
- if(!window.__authsub&&sb.auth){window.__authsub=1;sb.auth.onAuthStateChange((ev,ss)=>{if(ev==='PASSWORD_RECOVERY'&&ss&&ss.user){ACC.user=ss.user;setTimeout(()=>openMe('newpw'),400);return}if(ev==='SIGNED_OUT'){ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf()}else if(ss&&ss.user&&(!ACC.user||ACC.user.id!==ss.user.id)){ACC.user=ss.user;acctLoad().then(()=>{if(modalOpen&&cur===-7)renderMe()})}})}
+async function acctInit(){if(!sb||!sb.auth)return;try{const {data}=await sb.auth.getSession();ACC.user=data.session?data.session.user:null;if(ACC.user){await acctLoad();saveLast()}else if(AUTH_STORE.getItem('jalan-cust'))authRetry(0)}catch(_){if(AUTH_STORE.getItem('jalan-cust'))authRetry(0)}
+ if(!window.__authsub&&sb.auth){window.__authsub=1;sb.auth.onAuthStateChange((ev,ss)=>{if(ev==='PASSWORD_RECOVERY'&&ss&&ss.user){ACC.user=ss.user;setTimeout(()=>openMe('newpw'),400);return}if(ev==='SIGNED_OUT'){if(AUTH_STORE.getItem('jalan-cust'))return;ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf()}else if(ss&&ss.user&&(!ACC.user||ACC.user.id!==ss.user.id)){ACC.user=ss.user;acctLoad().then(()=>{saveLast();meBtnUpd();liveSelf();if(modalOpen&&cur===-7)renderMe()})}})}
  meBtnUpd();if(RECOVERY&&ACC.user)setTimeout(()=>openMe('newpw'),400)}
+/* 手机刚打开时网络不稳，登入还在这部手机里：过几秒再接上，不要叫人重新登入 */
+async function authRetry(n){if(ACC.user||n>6)return;await new Promise(r=>setTimeout(r,n?3000*n:1500));if(ACC.user)return;let r;try{r=await sb.auth.refreshSession()}catch(er){r={error:er}}
+ if(r&&r.data&&r.data.session){ACC.user=r.data.session.user;await acctLoad();saveLast();meBtnUpd();liveSelf();if(modalOpen&&cur===-7)renderMe();return}
+ const e=r&&r.error;if(e&&!/fetch|network|retry|timeout|failed|offline|load/i.test((e.name||'')+' '+(e.message||''))&&!AUTH_STORE.getItem('jalan-cust'))return;authRetry(n+1)}
 async function acctLoad(){try{const r=await sb.from('customers').select('*').eq('id',ACC.user.id).maybeSingle();ACC.prof=r.error?null:r.data;if(ACC.prof&&ACC.prof.pet_leash==null)try{ACC.prof.pet_leash=localStorage.getItem('jalan-leash')==='1'}catch(_){}ACC.noTable=!!(r.error&&/customers|relation|schema/i.test(r.error.message))}catch(_){ACC.prof=null}
  if(ACC.prof)setPlayer(ACC.prof.player_char,ACC.prof.pet,ACC.prof.pet_leash);/* 登入的人一定用自己账号选的人物，网址的 ?char= 只给没登入的人用 */
  try{const toks=pastOrders().map(o=>o.tok).filter(Boolean).slice(0,30);if(toks.length)sb.rpc('claim_orders',{toks}).then(()=>{},()=>{})}catch(_){}
@@ -1161,12 +1174,13 @@ function openMe(view){cur=-7;ACC.view=view||(ACC.user?(ACC.prof?'me':'pick'):'lo
 function meHead(t,sub){return `<div class="shead" style="background:#3b3f8f"><button class="x" data-a="x" aria-label="关闭">×</button><h2>${esc(t)}</h2>${sub?`<p>${esc(sub)}</p>`:''}</div>`}
 function charCard(k,on){const c=CHARS[k];return `<button class="charc${on?' on':''}" data-m="pickc" data-c="${k}"><img src="${esc(c.img)}" alt="${esc(c.name)}"><b>${esc(c.name)}</b></button>`}
 function renderMe(){const v=ACC.view;let h='';
- if(v==='login'){const su=ACC.authTab==='signup';
+ if(v==='login'){const su=ACC.authTab==='signup',la=lastAcc();
   h=meHead('我的小街','登入后可以下单、选自己的人物、看订单记录')+`<div class="tabs"><button data-m="atab" data-k="login" class="${!su?'on':''}">登入</button><button data-m="atab" data-k="signup" class="${su?'on':''}">注册新账号</button></div>
-  <div class="sbody" id="sbody"><form id="meAuth" class="meform"><label class="l" for="meEm">邮箱</label><div class="ask2"><input id="meEm" type="email" autocomplete="email" required placeholder="例如 abc@gmail.com"></div>
-  <label class="l" for="mePw">密码${su?'（至少 6 位，自己记好）':''}</label><div class="ask2"><input id="mePw" type="password" minlength="6" required autocomplete="${su?'new-password':'current-password'}"></div>
-  <button class="main">${su?'注册':'登入'}</button></form><p class="${ACC.err?'err':'note'}" id="meMsg">${esc(ACC.msg||'')}</p>
-  ${su?'':'<button class="lnk" data-m="forgot">忘记密码？</button>'}<p class="note">逛街不用登入。下单要先登入，订单才会记在你的账号里。</p></div>`}
+  <div class="sbody" id="sbody">${!su&&la&&la.email?`<div class="lastacc"><img src="${esc((CHARS[la.char]||CHARS.girl).img)}" alt=""><span><small>上次在这部手机登入的是</small><b>${esc(la.name||'我的账号')}</b><small>${esc(maskEm(la.email))}</small></span></div><button class="lnk" data-m="notme" style="margin:-4px 0 8px">不是我，用别的账号</button>`:''}<form id="meAuth" class="meform"><label class="l" for="meEm">邮箱</label><div class="ask2"><input id="meEm" name="email" type="email" autocomplete="username" required placeholder="例如 abc@gmail.com" value="${!su&&la?esc(la.email||''):''}"></div>
+  <label class="l" for="mePw">密码${su?'（至少 6 位，自己记好）':''}</label><div class="ask2"><input id="mePw" name="password" type="password" minlength="6" required autocomplete="${su?'new-password':'current-password'}"></div>
+  <label class="remrow"><input type="checkbox" id="meRem" ${remember()?'checked':''}> 记住我（这部手机下次打开不用再登入）</label>
+  <button class="main">${su?'注册':'登入'}</button></form>${su?'':'<button class="main" data-m="maillink" style="background:var(--soft);color:var(--ink)">忘了密码？寄登入链接到邮箱</button>'}<p class="${ACC.err?'err':'note'}" id="meMsg">${esc(ACC.msg||'')}</p>
+  ${su?'':'<button class="lnk" data-m="forgot">想重设密码</button>'}<p class="note">逛街不用登入。下单要先登入，订单才会记在你的账号里。</p></div>`}
  else if(v==='forgot'){h=meHead('忘记密码','我们会寄一个重设密码的链接到你的邮箱')+`<div class="sbody" id="sbody"><form id="meForgot" class="meform"><label class="l" for="meEm2">注册用的邮箱</label><div class="ask2"><input id="meEm2" type="email" autocomplete="email" required></div>
   <button class="main">寄重设链接</button><button type="button" class="main" data-m="toLogin" style="background:var(--soft);color:var(--ink)">回去登入</button></form><p class="note" id="meMsg"></p></div>`}
  else if(v==='newpw'){h=meHead('设新密码','设好以后，下次用新密码登入')+`<div class="sbody" id="sbody"><form id="meNewPw" class="meform"><label class="l" for="mePw2">新密码（至少 6 位）</label><div class="ask2"><input id="mePw2" type="password" minlength="6" required autocomplete="new-password"></div>
@@ -1204,9 +1218,14 @@ sheet.addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if
  if(m==='toInfo'){openMe('info');return}
  if(m==='takeback'){LIVE.away=false;LIVE.t0=Date.now();liveHi();LIVE.sent=0;closeSheet();return}
  if(m==='forgot'){ACC.view='forgot';renderMe();return}
+ if(m==='notme'){try{localStorage.removeItem('jalan-last')}catch(_){}renderMe();return}
+ if(m==='maillink'){const em=($('meEm').value||'').trim(),out=$('meMsg');if(!/^\S+@\S+\.\S+$/.test(em)){out.className='err';out.textContent='请先在上面填你的邮箱';return}
+  b.disabled=true;out.className='note';out.textContent='请稍等…';let r;try{r=await sb.auth.signInWithOtp({email:em,options:{shouldCreateUser:false,emailRedirectTo:location.href.split('#')[0].split('?')[0]}})}catch(er){r={error:er}}b.disabled=false;
+  if(r.error){out.className='err';out.textContent=/not found|signups not allowed|not allowed/i.test(r.error.message||'')?'这个邮箱还没注册':authErr2(r.error.message||String(r.error));return}
+  out.textContent='登入链接寄出去了。在这部手机打开邮件，按里面的链接就会自动登入。没收到请看看垃圾邮件。';return}
  if(m==='toLogin'){ACC.view='login';ACC.msg='';renderMe();return}
  if(m==='toMe'){ACC.draft=null;openMe('me');return}
- if(m==='out'){await sb.auth.signOut();ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf();ACC.msg='已经登出';ACC.err=false;ACC.authTab='login';openMe('login');return}
+ if(m==='out'){try{await sb.auth.signOut({scope:'local'})}catch(_){}ACC.user=null;ACC.prof=null;ACC.orders=null;meBtnUpd();liveSelf();ACC.msg='已经登出';ACC.err=false;ACC.authTab='login';openMe('login');return}
  if(m==='addr'){const s=SHOPS[cur];if(!s||!ACC.prof)return;const t=(S.notes[s.id]||'').trim();S.notes[s.id]=(t?t+'\n':'')+'寄到：'+ACC.prof.address;const st=$('sbody').scrollTop;renderShop();$('sbody').scrollTop=st;return}
 });
 sheet.addEventListener('submit',async e=>{const f=e.target;if(!['meAuth','meInfo','meForgot','meNewPw'].includes(f.id))return;e.preventDefault();e.stopImmediatePropagation();const out=$('meMsg'),btn=f.querySelector('button.main');
@@ -1214,11 +1233,11 @@ sheet.addEventListener('submit',async e=>{const f=e.target;if(!['meAuth','meInfo
   if(r.error){out.className='err';out.textContent=authErr2(r.error.message||String(r.error));return}out.textContent='如果这个邮箱有注册，几分钟内会收到重设链接。没收到请看看垃圾邮件。';return}
  if(f.id==='meNewPw'){btn.disabled=true;let r;try{r=await sb.auth.updateUser({password:$('mePw2').value})}catch(er){r={error:er}}btn.disabled=false;if(r.error){out.className='err';out.textContent=authErr2(r.error.message||String(r.error));return}
   try{history.replaceState(null,'',location.href.split('#')[0])}catch(_){}ACC.msg='新密码设好了';await acctLoad();openMe();return}
- if(f.id==='meAuth'){const email=$('meEm').value.trim(),password=$('mePw').value;out.className='note';out.textContent='请稍等…';btn.disabled=true;
+ if(f.id==='meAuth'){const email=$('meEm').value.trim(),password=$('mePw').value;try{localStorage.setItem('jalan-remember',$('meRem')&&!$('meRem').checked?'0':'1');if(!remember())localStorage.removeItem('jalan-last')}catch(_){}out.className='note';out.textContent='请稍等…';btn.disabled=true;
   let r;try{r=ACC.authTab==='signup'?await sb.auth.signUp({email,password,options:{emailRedirectTo:location.href.split('#')[0].split('?')[0]}}):await sb.auth.signInWithPassword({email,password})}catch(er){r={error:er}}
   btn.disabled=false;if(r.error){out.className='err';out.textContent=authErr2(r.error.message||String(r.error));return}
   if(!r.data.session){out.className='note';out.textContent='注册好了。请到邮箱点确认链接，再回来登入。';return}
-  ACC.user=r.data.session.user;await acctLoad();if(!ACC.prof){ACC.draft=null;openMe(ACC.noTable?'me':'pick');return}afterAcct();return}
+  ACC.user=r.data.session.user;await acctLoad();saveLast();if(!ACC.prof){ACC.draft=null;openMe(ACC.noTable?'me':'pick');return}afterAcct();return}
  const name=$('meName').value.trim(),tel=$('meTel').value.replace(/[^0-9+]/g,''),addr=$('meAddr').value.trim();
  if(!name){out.textContent='请填称呼';return}if(tel&&(tel.length<8||tel.length>16)){out.textContent='电话号码不对';return}
  btn.disabled=true;try{const d=ACC.draft;await saveProfile(Object.assign({display_name:name,phone:tel,address:addr},d?{player_char:d.c,pet:d.p,pet_leash:d.l}:{}));ACC.draft=null;afterAcct()}catch(er){btn.disabled=false;out.textContent=/customer_save|function|schema/i.test(er.message||'')?'账号功能要等管理员跑好资料库设定才能用。':(er.message||String(er))}},true);

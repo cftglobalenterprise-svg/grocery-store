@@ -1,5 +1,5 @@
 /* 有新版本就自动换成新版本（GitHub 会让手机暂存旧网页大约 10 分钟） */
-(function(){var BUILD='20261226z';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
+(function(){var BUILD='20261228a';function chk(){try{fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD)return;var k='jalan-upd-'+t;try{if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1')}catch(_){}
  if(document.querySelector('#ov.open, .ov.open'))return;var u=new URL(location.href);u.searchParams.set('_v',t);location.replace(u.toString())}).catch(function(){})}catch(_){}}
  if(typeof fetch==='function'&&typeof location!=='undefined'&&/^https?:/.test(location.protocol||'')){setTimeout(chk,3000);setInterval(chk,120000)}})();
 {
@@ -74,7 +74,7 @@ app.addEventListener('submit',async e=>{if(e.target.id!=='authF')return;e.preven
  if(authTab==='signup'&&!r.data.session){m.textContent='注册好了。请到邮箱点确认链接，再回来登录。';return}
  await boot()});
 function authErr(t){if(/Invalid login/i.test(t))return '邮箱或密码不对';if(/already registered/i.test(t))return '这个邮箱已经注册过，请直接登录';if(/least 6/i.test(t))return '密码至少要 6 位';if(/rate limit/i.test(t))return '试太多次了，请过一会儿再试';return t}
-$('outBtn').onclick=async()=>{await sb.auth.signOut();me=null;admin=false;$('outBtn').hidden=true;authView('已登出')};
+$('outBtn').onclick=async()=>{try{await sb.auth.signOut({scope:'local'})}catch(_){}me=null;admin=false;$('outBtn').hidden=true;authView('已登出')};
 
 /* ---------- 主画面 ---------- */
 let mine=[],all=[];
