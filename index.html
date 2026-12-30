@@ -15175,6 +15175,7 @@ function invTotalQty(l) { return Math.round((+l.qty || 0) * (+l.ratio || 1) * 10
 function invMixSum(l) { return l.mix.reduce((s, m) => s + (+m.n || 0), 0); }
 function invLineState(l) {
   if(l.mode === 'skip') return 'ok';
+  if(l.mode === 'new') return invNewReady(l) ? 'ok' : 'bad';
   if(l.mode === 'one' && l.item && (invTotalQty(l) > 0)) return invIssue(l) === 'ok' ? 'ok' : 'guess';
   if(!(invTotalQty(l) > 0)) return 'bad';
   if(l.mode === 'mix') {
@@ -15192,8 +15193,10 @@ function invPackDoubt(l) {
   if(cost > 0 && price > 0 && Math.abs(price / r - cost) / cost > 0.25) return `每个进价 ${lFmt(price / r)}，你的成本价 ${lFmt(cost)}，差很多`;
   return '';
 }
+function invNewReady(l) { const n = l.newItem || {}; return !!(String(n.name || '').trim() && String(n.newCat ? n.newCatName || '' : n.category || '').trim() && +n.sell > 0 && invTotalQty(l) > 0); }
 function invIssue(l) {
   if(l.mode === 'skip') return 'ok';
+  if(l.mode === 'new') return invNewReady(l) ? 'ok' : 'bad';
   if(l.mode === 'mix') { const s = invLineState(l); return s === 'bad' ? 'bad' : s === 'later' ? 'later' : 'ok'; }
   if(!l.item || !(invTotalQty(l) > 0)) return 'bad';
   if(l.ok || l.aliasHit) return 'ok';
@@ -15421,6 +15424,7 @@ function invRowHtml(i, k) {
   const dot = { ok: '🟢', bad: '🔴', guess: '🟡', pack: '📦', noprice: '🎁', later: '📦' }[k] || '';
   let what;
   if(l.mode === 'skip') what = '<span style="color:var(--text3)">不入库</span>';
+  else if(l.mode === 'new') { const n = l.newItem || {}; const cat = n.newCat ? n.newCatName : n.category; what = invNewReady(l) ? `➕ 新增：${gEsc(n.name)} <span style="font-size:11px;color:var(--text3)">（${gEsc(cat)}${n.newCat ? '，新的' : ''} · 卖 ${lFmt(n.sell)}）</span>` : '<span style="color:var(--red)">➕ 新增货品：还没填好，点这里</span>'; }
   else if(l.mode === 'mix') what = l.mixLater ? '<span style="color:var(--amber)">等拆箱再分</span>' : (l.mix.map(m => { const x = invFind(m.tbl, m.id); return (x ? gEsc(x.name) : '?') + ' ×' + (m.n || 0); }).join('，') || '<span style="color:var(--red)">选口味</span>');
   else what = it ? `→ ${gEsc(it.name)}` : '<span style="color:var(--red)">没配到，点这里选货</span>';
   const qty = l.mode === 'skip' ? '' : `${l.qty}${l.uom ? ' ' + gEsc(l.uom) : ''}${+l.ratio !== 1 ? ' × ' + l.ratio : ''} = <b>${invTotalQty(l)}</b> 个`;
@@ -15433,6 +15437,37 @@ function invRowHtml(i, k) {
       <div style="font-size:13px;font-weight:600;word-break:break-word">${what}</div>
       <div style="font-size:11px;color:var(--text2)">${qty}</div>${why}
     </div>${tick}</div>`;
+}
+// ── 新增货品（测试版：只列出会新建什么，不写进资料库）──
+function invCatsFor(biz) {
+  const tbl = biz === 'K19' ? 'g_items' : 'items';
+  const fromItems = (items || []).filter(i => itemTable(i) === tbl).map(i => i.category).filter(Boolean);
+  let extra = []; try { extra = (typeof extraCategories !== 'undefined' && extraCategories) || []; } catch(e) {}
+  return [...new Set([...fromItems, ...extra])].sort();
+}
+function invNewHtml(l, i) {
+  const n = l.newItem || {};
+  const cats = invCatsFor(n.biz);
+  const row = (t, x) => `<div style="margin-bottom:8px"><div style="font-size:11px;color:var(--text3);margin-bottom:2px">${t}</div>${x}</div>`;
+  return `<div style="border:1px solid var(--blue);border-radius:var(--radius-xs);padding:10px;margin-top:4px">
+    <div style="font-size:13px;font-weight:700;color:var(--blue);margin-bottom:8px">➕ 新增货品${INV_DRY ? '（测试版：只是试，不会真的建）' : ''}</div>
+    ${row('货名（可以改成你习惯的叫法）', `<input value="${gEsc(n.name)}" oninput="invNewSet(${i},'name',this.value)" style="${INV_INP};width:100%">`)}
+    ${row('哪一盘生意', `<select onchange="invNewSet(${i},'biz',this.value,true)" style="${INV_INP};width:100%"><option value="A" ${n.biz !== 'K19' ? 'selected' : ''}>电子烟</option><option value="K19" ${n.biz === 'K19' ? 'selected' : ''}>杂货店</option></select>`)}
+    ${row('Category', n.newCat
+      ? `<div style="display:flex;gap:6px"><input placeholder="新 category 名字" value="${gEsc(n.newCatName || '')}" oninput="invNewSet(${i},'newCatName',this.value)" style="${INV_INP};flex:1"><button class="btn" style="font-size:12px" onclick="invNewSet(${i},'newCat',false,true)">用现有的</button></div>`
+      : `<select onchange="if(this.value==='__new'){invNewSet(${i},'newCat',true,true)}else{invNewSet(${i},'category',this.value,true)}" style="${INV_INP};width:100%"><option value="">-- 选 category --</option>${cats.map(c => `<option ${c === n.category ? 'selected' : ''}>${gEsc(c)}</option>`).join('')}<option value="__new">＋ 新开一个 category</option></select>`)}
+    <div style="display:flex;gap:8px">
+      <div style="flex:1">${row('卖价 RM', `<input type="number" step="0.01" inputmode="decimal" value="${n.sell}" oninput="invNewSet(${i},'sell',this.value)" style="${INV_INP};width:100%">`)}</div>
+      <div style="flex:1">${row('进价 RM（一个）', `<input type="number" step="0.01" inputmode="decimal" value="${n.cost}" oninput="invNewSet(${i},'cost',this.value)" style="${INV_INP};width:100%">`)}</div>
+    </div>
+    <div style="font-size:11px;color:var(--text3)">按完成后，这样货会建好，同时入库 <b>${invTotalQty(l)}</b> 个。${+l.ratio !== 1 ? '' : '一包几个就改上面的乘数。'}</div>
+  </div>`;
+}
+function invNewSet(i, f, v, rerender) {
+  const l = INV.lines[i]; l.newItem = l.newItem || {};
+  l.newItem[f] = (f === 'sell' || f === 'cost') ? (v === '' ? '' : +v) : v;
+  if(f === 'biz') { l.newItem.category = ''; }
+  if(rerender) invRerenderLine(i); else invRefreshFoot();
 }
 // 点一行 → 弹窗改这一行
 function invOpenLine(i) {
@@ -15482,12 +15517,14 @@ function invLineHtml(l, i) {
   const modeBtn = (m, t) => `<button class="btn" style="font-size:11px;padding:3px 9px;${l.mode === m ? 'background:var(--text);color:var(--bg);border-color:var(--text)' : ''}" onclick="invSetMode(${i},'${m}')">${t}</button>`;
   let match = '';
   if(l.mode === 'skip') match = `<div style="font-size:12px;color:var(--text3)">这一行不入库（运费、按金、赠品之类）</div>`;
+  else if(l.mode === 'new') match = invNewHtml(l, i);
   else if(l.mode === 'one') {
     if(l.item && (l.conf === 'sure' || l.ok)) match = `<div style="font-size:13px">→ ${invItemLabel(l.item)} <button class="btn" style="font-size:11px;padding:2px 8px;margin-left:4px" onclick="invTogglePick(${i})">换</button>${l.conf === 'sure' && l.aliasHit ? ' <span style="font-size:10px;color:var(--text3)">记住的</span>' : ''}</div>`;
     else if(l.item) match = `<div style="font-size:13px">🟡 猜是 ${invItemLabel(l.item)}<div style="margin-top:6px;display:flex;gap:6px"><button class="btn" style="font-size:12px;padding:3px 12px;background:var(--green);border-color:var(--green);color:#fff" onclick="invGuessOk(${i})">对</button><button class="btn" style="font-size:12px;padding:3px 12px" onclick="invTogglePick(${i})">不对，换</button></div></div>`;
     else match = `<div style="font-size:12px;color:var(--red);margin-bottom:4px">还没配到货</div>`;
     if(!l.item && l.sugg.length) match += `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${l.sugg.map(x => `<button class="btn" style="font-size:11px;padding:3px 8px" onclick="invChoose(${i},'${itemTable(x.it)}','${gEsc(String(x.it.id))}')">${gEsc(x.it.name)}</button>`).join('')}</div>`;
     if(!l.item || l.pick) match += invPickerHtml(i, 'one');
+    if(INV_DRY && (!l.item || l.pick)) match += `<button class="btn btn-block" style="margin-top:8px;padding:10px;font-weight:700;border-color:var(--blue);color:var(--blue)" onclick="invSetMode(${i},'new')">➕ POS 里没有这样货，新增货品</button>`;
   } else {
     const sum = invMixSum(l);
     match = `<div style="font-size:12px;color:var(--text2);margin-bottom:4px">这一行包了几种口味，分好的数量加起来要等于 <b>${total}</b>${l.extra ? '' : ''}</div>
@@ -15518,7 +15555,7 @@ function invLineHtml(l, i) {
       ${match}
       <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)">
         <div style="font-size:11px;color:var(--text3);margin-bottom:4px">这一行是：</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">${modeBtn('one', '一样货（平常）')}${modeBtn('mix', '一行包几种口味')}${modeBtn('skip', '这行不入库')}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${modeBtn('one', '一样货（平常）')}${modeBtn('mix', '一行包几种口味')}${modeBtn('skip', '这行不入库')}${INV_DRY ? modeBtn('new', '新增货品') : ''}</div>
       </div>
     </div>`;
 }
@@ -15574,6 +15611,11 @@ function invAllGuessOk() { INV.lines.forEach(l => { if(l.mode === 'one' && l.ite
 function invSetMode(i, m) {
   const l = INV.lines[i]; l.mode = m; l.q = ''; l.pick = false; l.skipBulk = false;
   if(m === 'mix' && !l.mix.length && l.item) l.mix = [{ ...l.item, n: 0 }];
+  if(m === 'new' && !l.newItem) {
+    const bizs = INV.lines.filter(x => x.mode === 'one' && x.item).map(x => x.item.tbl);
+    const k19 = bizs.filter(t => t === 'g_items').length > bizs.length / 2;
+    l.newItem = { name: l.desc, biz: k19 ? 'K19' : 'A', category: '', newCat: false, newCatName: '', sell: '', cost: +l.price > 0 ? Math.round(+l.price / (+l.ratio || 1) * 100) / 100 : 0 };
+  }
   invRerenderLine(i); invRenderStatsSoon();
 }
 function invSetNum(i, f, v) {
@@ -15627,6 +15669,7 @@ function invAliasRows(lines) {
   for(const l of lines) {
     const base = { supplier_id: String(INV.sup), ratio: +l.ratio || 1, sample_text: (l.desc || '').slice(0, 200) };
     let a;
+    if(l.mode === 'new') continue; // 新货还没有编号，建好之后才记配对
     if(l.mode === 'skip' && l.skipBulk) continue; // 「先都不入库」不记住，下次还是会问
     if(l.mode === 'skip') a = { ...base, skip: true, item_tbl: null, item_id: null, mix: null };
     else if(l.mode === 'mix') { if(!l.mix.length) continue; a = { ...base, skip: false, item_tbl: null, item_id: null, mix: l.mix.map(m => ({ tbl: m.tbl, id: m.id })) }; }
@@ -15727,13 +15770,17 @@ function invDryRun(moves) {
   const rows = [...by.values()].map(m => { const it = invFind(m.tbl, m.id); const cur = it ? (+it[m.field] || 0) : 0;
     return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px"><span>${gEsc(it ? it.name : m.id)}</span><span style="white-space:nowrap"><b style="color:var(--green)">+${m.qty}</b> <span style="color:var(--text3)">（${cur} → ${cur + m.qty}）</span></span></div>`; }).join('');
   const nSkip = INV.lines.filter(l => l.mode === 'skip').length, nLater = INV.lines.filter(l => invLineState(l) === 'later').length;
+  const news = INV.lines.filter(l => l.mode === 'new' && invNewReady(l));
+  const newCats = [...new Set(news.filter(l => l.newItem.newCat).map(l => (l.newItem.biz === 'K19' ? '杂货店：' : '电子烟：') + l.newItem.newCatName.trim()))];
+  const newHtml = news.length ? `<div style="font-size:13px;font-weight:700;margin-top:6px">➕ 会新建 ${news.length} 样货</div>` + news.map(l => { const n = l.newItem; return `<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:12px"><div style="display:flex;justify-content:space-between;gap:8px"><span>${gEsc(n.name)}</span><b style="color:var(--green);white-space:nowrap">+${invTotalQty(l)}</b></div><div style="font-size:11px;color:var(--text3)">${n.biz === 'K19' ? '杂货店' : '电子烟'} · ${gEsc(n.newCat ? n.newCatName : n.category)}${n.newCat ? '（新）' : ''} · 卖 ${lFmt(n.sell)} · 进价 ${lFmt(n.cost)}</div></div>`; }).join('')
+    + (newCats.length ? `<div style="font-size:12px;margin-top:6px">会新开的 category：${newCats.map(gEsc).join('、')}</div>` : '') : '';
   const pcs = moves.reduce((s, m) => s + m.qty, 0);
   const html = `<div id="inv-dry" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2300;display:flex;align-items:center;justify-content:center;padding:10px" onclick="if(event.target===this)this.remove()">
     <div style="background:var(--bg);border-radius:var(--radius);padding:14px;width:520px;max-width:100%;max-height:88vh;display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:center"><b>测试：如果真的确认，会这样入库</b><button class="btn" onclick="document.getElementById('inv-dry').remove()">✕</button></div>
       <div style="font-size:12px;color:var(--amber);font-weight:700">这是测试版，库存和发票都没有改。你配的货先记在这台设备，再打开同一张 PDF 就会自动配好。</div>
-      <div style="font-size:12px;color:var(--text2)">${by.size} 样货，共 ${pcs} 个 → ${where}${nSkip ? ` · ${nSkip} 行不入库` : ''}${nLater ? ` · ${nLater} 行等拆箱` : ''}</div>
-      <div style="flex:1;overflow-y:auto">${rows || '<div style="font-size:12px;color:var(--text3)">没有要入库的货</div>'}</div>
+      <div style="font-size:12px;color:var(--text2)">现有的 ${by.size} 样货共 ${pcs} 个${news.length ? `，新货 ${news.length} 样共 ${news.reduce((a, l) => a + invTotalQty(l), 0)} 个` : ''} → ${where}${nSkip ? ` · ${nSkip} 行不入库` : ''}${nLater ? ` · ${nLater} 行等拆箱` : ''}</div>
+      <div style="flex:1;overflow-y:auto">${rows ? `<div style="font-size:13px;font-weight:700">📦 现有的货加库存（${by.size} 样）</div>` + rows : ''}${newHtml}${!rows && !newHtml ? '<div style="font-size:12px;color:var(--text3)">没有要入库的货</div>' : ''}</div>
       <button class="btn btn-block" onclick="document.getElementById('inv-dry').remove()">回去继续看</button>
     </div></div>`;
   document.body.insertAdjacentHTML('beforeend', html);
