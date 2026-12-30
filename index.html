@@ -14913,15 +14913,17 @@ function closeInvoiceViewerModal() {
 // ── 开关：现在是测试版，每台设备自己开 ──
 // 网址加 ?pdftest=1 打开、?pdftest=0 关闭（只影响这一台设备）。测试版只看配对，按确认只显示「会入库什么」，不写库存、不存发票、不上传。
 // 正式上线：跑完 inv1.sql 后把 INV_LIVE 改成 true。
-const INV_LIVE = false;
+// 正式版：每台设备都看得到「PDF 入库」，按确认真的入库。网址加 ?pdftest=1 这台设备改回测试版（只试、不写），?pdftest=0 回正式版。
+const INV_LIVE = true;
 var _invUrlMsg = '';
 try { const _q = new URLSearchParams(location.search).get('pdftest');
-  if(_q === '1') { localStorage.setItem('posPdfTest', '1'); _invUrlMsg = '这台设备已开启「PDF 入库」测试版（只看配对，不会入库）'; }
-  else if(_q === '0') { localStorage.removeItem('posPdfTest'); _invUrlMsg = '这台设备已关闭「PDF 入库」测试版'; }
+  localStorage.removeItem('posPdfTest'); // 旧的测试开关不用了
+  if(_q === '1') { localStorage.setItem('posPdfDry', '1'); _invUrlMsg = '这台设备的「PDF 入库」改成测试版（只试，不会入库）'; }
+  else if(_q === '0') { localStorage.removeItem('posPdfDry'); _invUrlMsg = '这台设备的「PDF 入库」用正式版（会真的入库）'; }
   if(_q === '1' || _q === '0') { const _u = new URL(location.href); _u.searchParams.delete('pdftest'); history.replaceState(null, '', _u.pathname + _u.search + _u.hash); }
 } catch(e) {}
-const INV_ON = INV_LIVE || (() => { try { return localStorage.getItem('posPdfTest') === '1'; } catch(e) { return false; } })();
-const INV_DRY = !INV_LIVE;
+const INV_DRY = !INV_LIVE || (() => { try { return localStorage.getItem('posPdfDry') === '1'; } catch(e) { return false; } })();
+const INV_ON = true;
 (function invSetupSwitch() {
   const go = () => {
     if(!INV_ON) { const st = document.createElement('style'); st.textContent = '.inv-btn{display:none!important}'; document.head.appendChild(st); }
@@ -15234,7 +15236,25 @@ function invModalEl() {
   }
   return el;
 }
+// 测试版在这台设备记下的配对，正式版第一次打开时搬进资料库（每台设备共用）
+async function invMigrateTest() {
+  if(INV_DRY) return;
+  let done = false; try { done = localStorage.getItem('invAliasMigrated') === '1'; } catch(e) {}
+  if(done) return;
+  const rows = [];
+  const all = invTestAliases();
+  for(const sid in all) for(const k in all[sid]) { const a = all[sid][k]; if(a && a.alias_key) rows.push({ ...a, supplier_id: String(sid) }); }
+  const sm = invSupAliasLocal();
+  for(const k in sm) rows.push({ supplier_id: String(sm[k]), alias_key: 'h:' + k, ratio: 1, skip: false, item_tbl: null, item_id: null, mix: null, sample_text: k });
+  if(!rows.length) { try { localStorage.setItem('invAliasMigrated', '1'); } catch(e) {} return; }
+  const { data, error } = await sb.rpc('pos_invoice_aliases', { p_aliases: rows });
+  if(error) { console.warn('[INV] migrate', error); return; } // SQL 还没跑：下次再搬
+  try { localStorage.setItem('invAliasMigrated', '1'); } catch(e) {}
+  INV.migratedN = rows.length;
+  guardToast(`已把测试时记下的 ${rows.length} 个配对搬进资料库，每台设备都用得到`);
+}
 async function invOpen(supId) {
+  try { await invMigrateTest(); } catch(e) {}
   Object.assign(INV, { draftNote: '', headName: '', supFromAlias: false, sup: supId || '', file: null, fileUrl: null, head: {}, lines: [], aliases: {}, opId: null, busy: false, onlyTodo: true, split: null, rawRows: [], existingId: null });
   if(!_suppliers || !_suppliers.length) { try { await loadSuppliersWithTotals(); } catch(e) {} }
   invModalEl().style.display = 'flex';
@@ -15411,7 +15431,7 @@ function invRender(showRaw) {
   }
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)">
-      <div style="font-size:16px;font-weight:700">📄 ${sp ? '拆箱分口味入库' : '发票 PDF 入库'}${INV_DRY ? ' <span style="font-size:11px;font-weight:700;color:#fff;background:var(--amber);border-radius:4px;padding:2px 6px;vertical-align:middle">测试版 · 不会入库</span>' : ''}</div>
+      <div style="font-size:16px;font-weight:700">📄 ${sp ? '继续处理这张发票' : '发票 PDF 入库'}${INV_DRY ? ' <span style="font-size:11px;font-weight:700;color:#fff;background:var(--amber);border-radius:4px;padding:2px 6px;vertical-align:middle">测试版 · 不会入库</span>' : ''}</div>
       <button onclick="invClose()" style="border:none;background:none;font-size:20px;cursor:pointer;color:var(--text3)">✕</button>
     </div>${body}`;
 }
@@ -15433,7 +15453,7 @@ function invReviewHtml(supOpts) {
     ? `<div style="font-size:12px;color:var(--amber);margin-top:6px">⚠ 明细加起来 ${lFmt(h.sum)}，发票总额 ${lFmt(h.total)}，差 ${lFmt(Math.abs(diff))}，可能有几行没读到</div>` : '';
   const supName = ((_suppliers || []).find(x => String(x.id) === String(INV.sup)) || {}).name;
   const where = h.loc === 'shop' ? '店里' : '家里';
-  const head = sp ? `<div style="font-size:13px">拆箱分口味：<b>${gEsc(sp.title)}</b> · 入库到 ${where}</div>` : `
+  const head = sp ? `<div style="font-size:13px">继续处理：<b>${gEsc(sp.title)}</b> · 入库到 ${where}</div>` : `
     ${INV.sup ? `<div style="font-size:14px;font-weight:700">${gEsc(supName || '')}${INV.supFromAlias ? ' <span style="font-size:10px;color:var(--text3);font-weight:400">记住的</span>' : ''}</div>`
       : `<select onchange="invSetSup(this.value)" style="${INV_INP};width:100%;border-color:var(--red);font-size:15px">${supOpts}</select>
          <div style="font-size:11px;color:var(--red);margin-top:2px">先选供应商${INV.headName ? `（PDF 上写 ${gEsc(INV.headName)}）` : ''}，选过一次下次会自动选</div>`}
@@ -15459,8 +15479,10 @@ function invReviewHtml(supOpts) {
     list = `<div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface);margin-top:10px">${INV.lines.map((l, i) => invRowHtml(i, iss[i])).join('')}</div>`;
   }
   const mv = invMoves(), pcs = mv.reduce((s2, m) => s2 + m.qty, 0);
-  const goTxt = INV.busy ? '⏳ 入库中…' : INV_DRY ? (todo ? `👀 试按确认（先记下做好的，还有 ${todo} 行）` : `👀 试按确认 · ${mv.length} 样货 ${pcs} 个`) : todo ? `还有 ${todo} 行要你看` : `✅ 确认入库 · ${mv.length} 样货 ${pcs} 个`;
-  const goOff = (!INV_DRY && todo) || INV.busy;
+  const nNew = INV.lines.filter(l => l.mode === 'new' && invNewReady(l)).length;
+  const what = `${mv.length + nNew} 样货`;
+  const goTxt = INV.busy ? '⏳ 入库中…' : INV_DRY ? (todo ? `👀 试按确认（先记下做好的，还有 ${todo} 行）` : `👀 试按确认 · ${what}`) : todo ? `✅ 先入做好的 ${what}（还有 ${todo} 行之后做）` : `✅ 确认入库 · ${what}`;
+  const goOff = INV.busy || (!INV_DRY && !mv.length && !nNew && !INV.lines.some(l => invIssue(l) === 'later'));
   return `
     <div style="padding:12px 14px;border-bottom:1px solid var(--border)">${head}</div>
     <div id="inv-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px">
@@ -15510,7 +15532,7 @@ function invNewCost(l) {
   return Math.round(v * 100) / 100;
 }
 function invCostDiff(l) {
-  if(!INV_DRY || l.mode !== 'one' || !l.item) return null;
+  if(l.mode !== 'one' || !l.item) return null;
   const it = invFind(l.item.tbl, l.item.id); if(!it) return null;
   const nc = invNewCost(l), oc = Math.round((+it.cost_price || 0) * 100) / 100;
   if(!(nc > 0) || Math.abs(nc - oc) < 0.01) return null;
@@ -15547,7 +15569,7 @@ function invNewHtml(l, i) {
   const cats = invCatsFor(n.biz);
   const row = (t, x) => `<div style="margin-bottom:8px"><div style="font-size:11px;color:var(--text3);margin-bottom:2px">${t}</div>${x}</div>`;
   return `<div style="border:1px solid var(--blue);border-radius:var(--radius-xs);padding:10px;margin-top:4px">
-    <div style="font-size:13px;font-weight:700;color:var(--blue);margin-bottom:8px">➕ 新增货品${INV_DRY ? '（测试版：只是试，不会真的建）' : ''}</div>
+    <div style="font-size:13px;font-weight:700;color:var(--blue);margin-bottom:8px">➕ 新增货品${INV_DRY ? '（测试版：只是试，不会真的建）' : '（按确认入库时才建）'}</div>
     ${row('货名（可以改成你习惯的叫法）', `<input value="${gEsc(n.name)}" oninput="invNewSet(${i},'name',this.value)" style="${INV_INP};width:100%">`)}
     ${row('哪一盘生意', `<select onchange="invNewSet(${i},'biz',this.value,true)" style="${INV_INP};width:100%"><option value="A" ${n.biz !== 'K19' ? 'selected' : ''}>电子烟</option><option value="K19" ${n.biz === 'K19' ? 'selected' : ''}>杂货店</option></select>`)}
     ${row('Category', n.newCat
@@ -15621,7 +15643,7 @@ function invLineHtml(l, i) {
     else match = `<div style="font-size:12px;color:var(--red);margin-bottom:4px">还没配到货</div>`;
     if(!l.item && l.sugg.length) match += `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${l.sugg.map(x => `<button class="btn" style="font-size:11px;padding:3px 8px" onclick="invChoose(${i},'${itemTable(x.it)}','${gEsc(String(x.it.id))}')">${gEsc(x.it.name)}</button>`).join('')}</div>`;
     if(!l.item || l.pick) match += invPickerHtml(i, 'one');
-    if(INV_DRY && (!l.item || l.pick)) match += `<button class="btn btn-block" style="margin-top:8px;padding:10px;font-weight:700;border-color:var(--blue);color:var(--blue)" onclick="invSetMode(${i},'new')">➕ POS 里没有这样货，新增货品</button>`;
+    if(!l.item || l.pick) match += `<button class="btn btn-block" style="margin-top:8px;padding:10px;font-weight:700;border-color:var(--blue);color:var(--blue)" onclick="invSetMode(${i},'new')">➕ POS 里没有这样货，新增货品</button>`;
   } else {
     const sum = invMixSum(l);
     match = `<div style="font-size:12px;color:var(--text2);margin-bottom:4px">这一行包了几种口味，分好的数量加起来要等于 <b>${total}</b>${l.extra ? '' : ''}</div>
@@ -15652,7 +15674,7 @@ function invLineHtml(l, i) {
       ${match}${invCostHtml(l, i)}
       <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)">
         <div style="font-size:11px;color:var(--text3);margin-bottom:4px">这一行是：</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">${modeBtn('one', '一样货（平常）')}${modeBtn('mix', '一行包几种口味')}${modeBtn('skip', '这行不入库')}${INV_DRY ? modeBtn('new', '新增货品') : ''}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${modeBtn('one', '一样货（平常）')}${modeBtn('mix', '一行包几种口味')}${modeBtn('skip', '这行不入库')}${modeBtn('new', '新增货品')}</div>
       </div>
     </div>`;
 }
@@ -15705,7 +15727,7 @@ function invRefreshFoot() {
   const st = INV.lines.map(invLineState);
   const todo = st.filter(s => s === 'guess' || s === 'bad').length;
   const go = document.getElementById('inv-go'), note = document.getElementById('inv-foot-note');
-  if(go) { const off = (!INV_DRY && !!todo) || INV.busy; go.disabled = off; go.style.opacity = off ? '.45' : ''; }
+  if(go) { const off = !!INV.busy; go.disabled = off; go.style.opacity = off ? '.45' : ''; }
   invSaveDraft();
   if(note) { const mv = invMoves(); note.textContent = todo ? `还有 ${todo} 行要处理` : `会入库 ${mv.length} 样货，共 ${mv.reduce((s, m) => s + m.qty, 0)} 个`; }
 }
@@ -15765,7 +15787,32 @@ function invLineRecord(l) {
            ratio: +l.ratio || 1, pcs: invTotalQty(l), mode: l.mode,
            item: l.mode === 'one' && l.item ? { ...l.item, name: nm(l.item) } : null,
            mix: l.mode === 'mix' ? l.mix.map(m => ({ tbl: m.tbl, id: m.id, name: nm(m), n: l.mixLater ? 0 : +m.n })) : null,
-           status: l.mode === 'skip' ? 'skip' : (st === 'later' ? 'later' : 'done') };
+           newItem: l.mode === 'new' ? { ...l.newItem } : null,
+           status: !invDone(l) ? 'todo' : l.mode === 'skip' ? 'skip' : (st === 'later' ? 'later' : 'done') };
+}
+function invDone(l) { const x = invIssue(l); return x === 'ok' || x === 'later'; }
+// 正式版要送给资料库的：新货、改价
+function invNewItems() {
+  return INV.lines.map((l, i) => ({ l, i })).filter(({ l }) => l.mode === 'new' && invNewReady(l)).map(({ l, i }) => {
+    const n = l.newItem, tbl = n.biz === 'K19' ? 'g_items' : 'items';
+    const cat = String(n.newCat ? n.newCatName : n.category).trim();
+    return { ref: 'n' + i, tbl, row: { name: String(n.name).trim(), category: cat || null, price: +n.sell || 0, cost_price: +n.cost || 0, business: n.biz === 'K19' ? 'K19' : 'A', threshold: 10 },
+             move: { ref: 'n' + i, field: INV.head.loc === 'shop' ? 'shop_qty' : 'home_qty', qty: invTotalQty(l) } };
+  });
+}
+function invPriceRows() {
+  const by = new Map();
+  for(const l of INV.lines) {
+    if(invIssue(l) !== 'ok') continue;
+    const d = invCostDiff(l); if(!d) continue;
+    const cp = l.costUpd ? d.nc : null, pr = +l.newSell > 0 ? +l.newSell : null;
+    if(cp == null && pr == null) continue;
+    const k = l.item.tbl + ':' + l.item.id;
+    const o = by.get(k) || { tbl: l.item.tbl, id: l.item.id, cost_price: null, price: null };
+    if(cp != null) o.cost_price = cp; if(pr != null) o.price = pr;
+    by.set(k, o);
+  }
+  return [...by.values()];
 }
 function invAliasRows(lines) {
   const out = [];
@@ -15776,7 +15823,12 @@ function invAliasRows(lines) {
     if(invIssue(l) !== 'ok' && invIssue(l) !== 'later') continue; // 还没处理好的行不记，下次再问
     const base = { supplier_id: String(INV.sup), ratio: +l.ratio || 1, sample_text: (l.desc || '').slice(0, 200) };
     let a;
-    if(l.mode === 'new') continue; // 新货还没有编号，建好之后才记配对
+    if(l.mode === 'new') { // 新货：资料库建好后用新编号记配对
+      if(INV_DRY || !invNewReady(l)) continue;
+      const i = INV.lines.indexOf(l);
+      for(const k of invKeys(l)) out.push({ supplier_id: String(INV.sup), alias_key: k, ratio: +l.ratio || 1, skip: false, item_tbl: null, item_id: null, item_ref: 'n' + i, mix: null, sample_text: (l.desc || '').slice(0, 200) });
+      continue;
+    }
     if(l.mode === 'skip' && l.skipBulk) continue; // 「先都不入库」不记住，下次还是会问
     if(l.mode === 'skip') a = { ...base, skip: true, item_tbl: null, item_id: null, mix: null };
     else if(l.mode === 'mix') { if(!l.mix.length) continue; a = { ...base, skip: false, item_tbl: null, item_id: null, mix: l.mix.map(m => ({ tbl: m.tbl, id: m.id })) }; }
@@ -15788,27 +15840,29 @@ function invAliasRows(lines) {
 }
 async function invConfirm() {
   if(INV.busy) return;
-  const st = INV.lines.map(invLineState);
-  if(!INV_DRY && st.some(s => s === 'guess' || s === 'bad')) { guardToast('还有几行要处理'); return; }
   if(!INV.sup) { alert('请先选供应商'); return; }
-  if(!guardOnline('入库')) return;
+  if(!INV_DRY && !guardOnline('入库')) return;
   const sp = INV.split;
   const moves = invMoves();
+  const news = INV_DRY ? [] : invNewItems();
+  const prices = INV_DRY ? [] : invPriceRows();
+  const nTodo = INV.lines.filter(l => !invDone(l)).length;
+  const nLater = INV.lines.filter(l => invIssue(l) === 'later').length;
   let allowDup = false;
   if(!sp) {
     const h = INV.head;
     if(!h.date) { alert('请填发票日期'); return; }
     const no = String(h.no || '').trim();
     INV.existingId = null;
-    if(no) {
+    if(no && !INV_DRY) {
       const same = (_allInvoices || []).filter(x => String(x.supplier_id) === String(INV.sup) && String(x.invoice_number || '').trim() === no);
       const stocked = same.find(x => x.stock_status);
       if(stocked) {
+        if(stocked.stock_status === 'partial') { alert(`这张发票（${no}）之前已经入了一部分。\n请到供应商收据里打开这张发票，按「继续处理」做剩下的行，不要重新上传。`); return; }
         if(!confirm(`这张发票（${no}）在 ${stocked.invoice_date} 已经入过库了。\n\n确定＝真的是另一批货，再入一次\n取消＝不入`)) return;
         allowDup = true;
       } else if(same.length) INV.existingId = same[0].id; // 之前手动记过这张发票 → 入库记在同一张上，不另开一张
     }
-    if(!moves.length && !st.includes('later') && !confirm('这张发票没有要入库的货，只存发票，确定？')) return;
   }
   if(INV_DRY) {
     const all = invTestAliases(), mine = all[String(INV.sup)] || {};
@@ -15817,13 +15871,23 @@ async function invConfirm() {
     try { localStorage.setItem('invAliasTest', JSON.stringify(all)); } catch(e) {}
     invDryRun(moves); return;
   }
+  // 正式版：真的写之前再问一次
+  const where = INV.head.loc === 'shop' ? '店里' : '家里';
+  const pcs = moves.reduce((a, m) => a + m.qty, 0) + news.reduce((a, n) => a + n.move.qty, 0);
+  const sum = [`入库到${where}：${moves.length + news.length} 样货，共 ${pcs} 个`];
+  if(news.length) sum.push(`新建货品 ${news.length} 样`);
+  if(prices.length) sum.push(`改成本价 / 卖价 ${prices.length} 样`);
+  if(nLater) sum.push(`${nLater} 行等拆箱再分`);
+  if(nTodo) sum.push(`${nTodo} 行还没处理，先不入，之后在这张发票里「继续处理」`);
+  if(!confirm('确定要入库吗？\n\n' + sum.join('\n'))) return;
   INV.busy = true; invRender();
   try {
     let inv;
+    const recsNow = () => INV.lines.map(invLineRecord);
     if(sp) {
       const recs = sp.inv.stock_lines.slice();
       INV.lines.forEach(l => { recs[l.srcIdx] = invLineRecord(l); });
-      inv = { id: sp.inv.id, stock_lines: recs, stock_status: recs.some(r => r.status === 'later') ? 'partial' : 'done' };
+      inv = { id: sp.inv.id, stock_lines: recs, stock_status: recs.some(r => r.status === 'later' || r.status === 'todo') ? 'partial' : 'done' };
     } else {
       if(!INV.fileUrl) {
         setSync('busy', '上传 PDF…');
@@ -15831,8 +15895,8 @@ async function invConfirm() {
         if(!url) { setSync('err', 'PDF 上传失败'); return; }
         INV.fileUrl = url;
       }
-      const recs = INV.lines.map(invLineRecord);
-      const status = recs.some(r => r.status === 'later') ? 'partial' : 'done';
+      const recs = recsNow();
+      const status = recs.some(r => r.status === 'later' || r.status === 'todo') ? 'partial' : 'done';
       inv = INV.existingId
         ? { id: INV.existingId, stock_lines: recs, stock_status: status, stock_location: INV.head.loc, receipt_image_url: INV.fileUrl }
         : { supplier_id: INV.sup, invoice_number: String(INV.head.no || '').trim() || null, invoice_date: INV.head.date,
@@ -15841,29 +15905,33 @@ async function invConfirm() {
     }
     if(!INV.opId) INV.opId = gNewOpId();
     setSync('busy', '入库中…');
-    const { data, error } = await sb.rpc('pos_invoice_stockin', { p_op_id: INV.opId, p_invoice: inv, p_moves: moves, p_aliases: invAliasRows(INV.lines), p_allow_dup: allowDup });
+    const allMoves = moves.concat(news.map(n => n.move));
+    const { data, error } = await sb.rpc('pos_invoice_stockin', { p_op_id: INV.opId, p_invoice: inv, p_moves: allMoves, p_aliases: invAliasRows(INV.lines), p_allow_dup: allowDup,
+      p_new_items: news.map(n => ({ ref: n.ref, tbl: n.tbl, row: n.row })), p_prices: prices });
     if(error) {
       if(gRpcMissing(error)) { setSync('err', '还没开通'); alert('要先在 Supabase 跑一段 SQL（inv1.sql）才可以用 PDF 入库。\n这次什么都没改。'); return; }
-      if(error.code) { INV.opId = null; setSync('err', '没有入库'); alert('没有入库，库存和发票都没改：\n' + gNameIds(gMsg(error), moves)); return; }
+      if(error.code) { INV.opId = null; setSync('err', '没有入库'); alert('没有入库，库存、发票、货品和价钱都没改：\n' + gNameIds(gMsg(error), moves)); return; }
       setSync('err', '结果未确认');
-      alert('网络不稳，不确定有没有入库成功。\n请再按一次「确认入库」：系统会先核对，已经入过的不会再加一次。');
+      alert('网络不稳，不确定有没有入库成功。\n请再按一次确认：系统会先核对，已经入过的不会再加一次。');
       return;
     }
     for(const l of ((data && data.lines) || [])) gLocalSync({ tbl: l.tbl, id: l.id, field: l.field }, +l.after);
-    const pcs = moves.reduce((s, m) => s + m.qty, 0);
-    const later = INV.lines.filter(l => invLineState(l) === 'later').length;
-    const where = INV.head.loc === 'shop' ? '店里' : '家里';
-    setSync('ok', `已入库 ${moves.length} 样 → ${where} · ${timeNow()}`);
-    guardToast(`✅ 已入库 ${moves.length} 样货，共 ${pcs} 个 → ${where}` + (data && data.already_done ? '（之前已经入好）' : '') + (later ? `\n${later} 行等拆箱再分` : '') + (INV.existingId ? '\n记在你之前加的那张发票上' : ''));
+    for(const p of ((data && data.prices) || [])) { const it = invFind(p.tbl, p.id); if(it) { if(p.cost_price != null) it.cost_price = +p.cost_price; if(p.price != null) it.price = +p.price; } }
+    const madeNew = data && data.new_items && data.new_items.length;
+    setSync('ok', `已入库 ${allMoves.length} 样 → ${where} · ${timeNow()}`);
+    guardToast(`✅ 已入库 ${allMoves.length} 样货，共 ${pcs} 个 → ${where}` + (data && data.already_done ? '（之前已经入好）' : '')
+      + (madeNew ? `\n新建了 ${data.new_items.length} 样货` : '') + (prices.length ? `\n改了 ${prices.length} 样的价钱` : '')
+      + (nTodo || nLater ? `\n还有 ${nTodo + nLater} 行，在这张发票里「继续处理」` : '') + (INV.existingId ? '\n记在你之前加的那张发票上' : ''));
     invClearDraft();
     INV.lines = []; INV.busy = false;
     invModalEl().style.display = 'none'; document.body.classList.remove('modal-open');
+    if(madeNew) { try { await loadItems(); } catch(e) {} }
     try { const sp2 = document.getElementById('page-stock'); if(sp2 && sp2.classList.contains('active')) renderItems(); } catch(e) {}
     try { if(sp) closeInvoiceViewerModal(); _expandedSuppliers.add(sp ? sp.inv.supplier_id : INV.sup); await renderSuppliersPage(); } catch(e) {}
   } catch(e) {
     console.error('[INV] confirm', e);
     setSync('err', '结果未确认');
-    alert('出错了，不确定有没有入库：' + gMsg(e) + '\n请再按一次「确认入库」，不会重复加。');
+    alert('出错了，不确定有没有入库：' + gMsg(e) + '\n请再按一次确认，不会重复加。');
   } finally {
     INV.busy = false;
     if(INV.lines.length) invRender();
@@ -15900,7 +15968,7 @@ function invDryRun(moves) {
 // ── 发票里显示入库记录；等拆箱的那几行可以之后再分 ──
 function invStockBadge(inv) {
   if(inv.stock_status === 'done') return ' <span style="font-size:10px;font-weight:600;color:var(--green);border:1px solid var(--green);border-radius:4px;padding:1px 5px;margin-left:4px">📦 已入库</span>';
-  if(inv.stock_status === 'partial') return ' <span style="font-size:10px;font-weight:600;color:var(--amber);border:1px solid var(--amber);border-radius:4px;padding:1px 5px;margin-left:4px">📦 等拆箱</span>';
+  if(inv.stock_status === 'partial') return ' <span style="font-size:10px;font-weight:600;color:var(--amber);border:1px solid var(--amber);border-radius:4px;padding:1px 5px;margin-left:4px">📦 还没入完</span>';
   return '';
 }
 function invViewerStock(invoiceId) {
@@ -15908,32 +15976,42 @@ function invViewerStock(invoiceId) {
   const inv = (_allInvoices || []).find(i => i.id === invoiceId);
   if(!inv || !Array.isArray(inv.stock_lines) || !inv.stock_lines.length) { el.innerHTML = ''; return; }
   const loc = inv.stock_location === 'shop' ? '店里' : '家里';
-  const nLater = inv.stock_lines.filter(r => r.status === 'later').length;
+  const nLater = inv.stock_lines.filter(r => r.status === 'later' || r.status === 'todo').length;
   el.innerHTML = `
     <div style="border:1px solid var(--border);border-radius:var(--radius-xs);margin-top:12px;overflow:hidden">
       <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--surface2);font-size:11px;font-weight:700;color:var(--text2)">
         <span>📦 入库记录 → ${loc}${inv.stocked_at ? ' · ' + new Date(inv.stocked_at).toLocaleString('zh-CN') : ''}</span>
-        ${nLater ? `<button class="btn" style="font-size:11px;padding:3px 10px;background:var(--amber);border-color:var(--amber);color:#fff" onclick="invOpenSplit('${inv.id}')">拆箱分口味（${nLater} 行）</button>` : ''}
+        ${nLater ? `<button class="btn" style="font-size:11px;padding:3px 10px;background:var(--amber);border-color:var(--amber);color:#fff" onclick="invOpenSplit('${inv.id}')">继续处理（${nLater} 行）</button>` : ''}
       </div>
       ${inv.stock_lines.map(r => `<div style="padding:7px 10px;border-top:1px solid var(--border);font-size:12px">
         <div style="color:var(--text3)">${gEsc(r.desc)} · ${r.qty}${r.uom ? ' ' + gEsc(r.uom) : ''}${r.ratio && r.ratio !== 1 ? ' × ' + r.ratio : ''}</div>
         <div>${r.status === 'skip' ? '<span style="color:var(--text3)">不入库</span>'
           : r.status === 'later' ? `<span style="color:var(--amber)">等拆箱再分（共 ${r.pcs} 个）</span>`
+          : r.status === 'todo' ? `<span style="color:var(--amber)">还没处理，没入库</span>`
+          : r.mode === 'new' ? `➕ 新建 ${gEsc(r.newItem ? r.newItem.name : '')} × ${r.pcs}`
           : r.mode === 'mix' ? (r.mix || []).map(m => `${gEsc(m.name)} × ${m.n}`).join('，')
           : `${gEsc(r.item ? r.item.name : '')} × ${r.pcs}`}</div></div>`).join('')}
     </div>`;
 }
-function invOpenSplit(invoiceId) {
+async function invOpenSplit(invoiceId) {
   const inv = (_allInvoices || []).find(i => i.id === invoiceId);
   if(!inv) return;
   const sup = (_suppliers || []).find(s => s.id === inv.supplier_id);
-  Object.assign(INV, { headName: '', supFromAlias: false, sup: inv.supplier_id, file: null, fileUrl: inv.receipt_image_url, aliases: {}, opId: null, busy: false, onlyTodo: true, rawRows: [], existingId: null,
+  Object.assign(INV, { draftNote: '', headName: '', supFromAlias: false, sup: inv.supplier_id, file: null, fileUrl: inv.receipt_image_url, aliases: {}, opId: null, busy: false, onlyTodo: true, rawRows: [], existingId: null,
     split: { inv, title: (sup ? sup.name + ' ' : '') + (inv.invoice_number || inv.invoice_date) },
     head: { no: inv.invoice_number || '', date: inv.invoice_date, total: null, sum: 0, loc: inv.stock_location || 'home' } });
-  INV.lines = inv.stock_lines.map((r, k) => ({ r, k })).filter(x => x.r.status === 'later').map(({ r, k }, i) => ({
-    i, srcIdx: k, desc: r.desc, code: r.code, extra: r.extra, uom: r.uom, qty: r.qty, price: r.price, disc: r.disc, amount: r.amount, ratio: r.ratio || 1,
-    mode: 'mix', mixLater: false, conf: 'sure', ok: true, item: null, sugg: [], pick: false, q: '',
-    mix: (r.mix || []).map(m => ({ tbl: m.tbl, id: m.id, n: 0 })).filter(m => invFind(m.tbl, m.id)) }));
+  await invLoadAliases(inv.supplier_id);
+  INV.lines = inv.stock_lines.map((r, k) => ({ r, k })).filter(x => x.r.status === 'later' || x.r.status === 'todo').map(({ r, k }, i) => {
+    const l = { i, srcIdx: k, desc: r.desc, code: r.code, extra: r.extra, uom: r.uom, qty: r.qty, price: r.price, disc: r.disc, amount: r.amount, pick: false, q: '' };
+    if(r.status === 'later') {
+      Object.assign(l, { ratio: r.ratio || 1, mode: 'mix', mixLater: false, conf: 'sure', ok: true, item: null, sugg: [],
+        mix: (r.mix || []).map(m => ({ tbl: m.tbl, id: m.id, n: 0 })).filter(m => invFind(m.tbl, m.id)) });
+    } else {
+      invMatch(l);
+      if(r.ratio && r.ratio !== 1 && !l.aliasHit) l.ratio = r.ratio;
+    }
+    return l;
+  });
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
   invRender();
