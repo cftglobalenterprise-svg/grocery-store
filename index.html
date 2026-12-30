@@ -1457,6 +1457,7 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
             <select id="supplier-month-from" onchange="renderSuppliersFilteredView()" style="padding:7px 10px;font-size:13px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif"></select>
             <span style="color:var(--text3);font-size:12px">至</span>
             <select id="supplier-month-to" onchange="renderSuppliersFilteredView()" style="padding:7px 10px;font-size:13px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif"></select>
+            <button class="btn inv-btn" style="background:var(--green);border-color:var(--green);color:#fff;font-weight:700" onclick="invOpen()">📄 PDF 入库</button>
             <button class="btn btn-success" onclick="openSupplierAddModal()">+ 新增供应商</button>
           </div>
         </div>
@@ -1947,6 +1948,7 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
               </div>
             </div>
             <div class="iv-docs-grid" id="iv-docs"></div>
+            <div id="iv-stock"></div>
           </div>
         </div>
 
@@ -14706,10 +14708,11 @@ function renderSuppliersAccordion() {
       ${expanded ? `
       <div style="padding:10px 14px 14px;border-top:1px solid var(--border)">
         <button class="btn btn-success" style="margin-bottom:10px" onclick="event.stopPropagation();openInvoiceAddModal('${s.id}')">+ 新增发票</button>
+        <button class="btn inv-btn" style="margin-bottom:10px;margin-left:6px" onclick="event.stopPropagation();invOpen('${s.id}')">📄 PDF 入库</button>
         ${!invs.length ? `<div style="text-align:center;padding:16px;color:var(--text3);font-size:13px">还没有发票记录</div>` : invs.map(inv => `
         <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border);border-radius:var(--radius-xs);margin-bottom:6px;cursor:pointer" onclick="openInvoiceViewerModal('${inv.id}')">
           <div>
-              <div style="font-size:13px;font-weight:700">${inv.invoice_number || '（无发票号）'}${inv.category === 'expense' ? ' <span style="font-size:10px;font-weight:600;color:var(--text3);border:1px solid var(--border);border-radius:4px;padding:1px 5px;margin-left:4px">费用</span>' : ''}${inv.payment_method === 'cash' ? ' <span style="font-size:10px;font-weight:600;color:var(--text3);border:1px solid var(--border);border-radius:4px;padding:1px 5px;margin-left:4px">💵 现金</span>' : ''}</div>
+              <div style="font-size:13px;font-weight:700">${inv.invoice_number || '（无发票号）'}${inv.category === 'expense' ? ' <span style="font-size:10px;font-weight:600;color:var(--text3);border:1px solid var(--border);border-radius:4px;padding:1px 5px;margin-left:4px">费用</span>' : ''}${inv.payment_method === 'cash' ? ' <span style="font-size:10px;font-weight:600;color:var(--text3);border:1px solid var(--border);border-radius:4px;padding:1px 5px;margin-left:4px">💵 现金</span>' : ''}${invStockBadge(inv)}</div>
               <div style="font-size:11px;color:var(--text3)">${inv.invoice_date}${inv.note ? ' · ' + inv.note : ''}</div>
           </div>
           <div style="display:flex;align-items:center;gap:10px">
@@ -14842,7 +14845,8 @@ async function saveInvoice() {
 }
 
 async function deleteInvoice(id) {
-  if (!confirm('确定删除这张发票？明细项目也会一起删除')) return;
+  const _invDel = (_allInvoices || []).find(i => i.id === id);
+  if (!confirm((_invDel && _invDel.stock_status ? '这张发票是用 PDF 入库的。删除发票不会扣回库存。\n\n' : '') + '确定删除这张发票？明细项目也会一起删除')) return;
   setSync('busy','删除中...');
   await sb.from('supplier_invoices').delete().eq('id', id);
   setSync('ok','已删除');
@@ -14898,6 +14902,741 @@ function closeInvoiceViewerModal() {
   document.getElementById('invoice-viewer-modal').style.display = 'none';
   _currentInvoiceId = null;
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// INV_STOCKIN BEGIN —— 供应商 PDF 入库：读发票 → 配对你的货 → 确认 → 一次入库 + 存发票
+// 读 PDF 用浏览器里的 pdf.js（免费，只读有文字层的 PDF；扫描图片的读不到）。
+// 配对记在 Supabase 的 supplier_item_aliases（每个供应商一套），一次确认，下次自动配好。
+// 入库交给 pos_invoice_stockin 一次做完（同一个操作编号重按不会重复加；同发票号入过会挡下）。
+// 需要先跑 inv1.sql。没跑之前按确认会提示，不会改任何资料。
+// ═══════════════════════════════════════════════════════════════════
+// ── 开关：现在是测试版，每台设备自己开 ──
+// 网址加 ?pdftest=1 打开、?pdftest=0 关闭（只影响这一台设备）。测试版只看配对，按确认只显示「会入库什么」，不写库存、不存发票、不上传。
+// 正式上线：跑完 inv1.sql 后把 INV_LIVE 改成 true。
+const INV_LIVE = false;
+var _invUrlMsg = '';
+try { const _q = new URLSearchParams(location.search).get('pdftest');
+  if(_q === '1') { localStorage.setItem('posPdfTest', '1'); _invUrlMsg = '这台设备已开启「PDF 入库」测试版（只看配对，不会入库）'; }
+  else if(_q === '0') { localStorage.removeItem('posPdfTest'); _invUrlMsg = '这台设备已关闭「PDF 入库」测试版'; }
+  if(_q === '1' || _q === '0') { const _u = new URL(location.href); _u.searchParams.delete('pdftest'); history.replaceState(null, '', _u.pathname + _u.search + _u.hash); }
+} catch(e) {}
+const INV_ON = INV_LIVE || (() => { try { return localStorage.getItem('posPdfTest') === '1'; } catch(e) { return false; } })();
+const INV_DRY = !INV_LIVE;
+(function invSetupSwitch() {
+  const go = () => {
+    if(!INV_ON) { const st = document.createElement('style'); st.textContent = '.inv-btn{display:none!important}'; document.head.appendChild(st); }
+    if(_invUrlMsg) setTimeout(() => { try { if(document.getElementById('pos-toast')) showPosToast(_invUrlMsg); else guardToast(_invUrlMsg); } catch(e) {} }, 2500);
+  };
+  if(document.head && document.body) go(); else document.addEventListener('DOMContentLoaded', go);
+})();
+const INV = { sup: '', file: null, fileUrl: null, head: {}, lines: [], aliases: {}, opId: null, busy: false,
+              onlyTodo: false, split: null, rawRows: [] };
+
+// ── 读 PDF ──
+async function invLoadPdfjs() {
+  if(window.pdfjsLib) return;
+  await new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+    s.onload = res; s.onerror = () => rej(new Error('读 PDF 的工具载入失败，请检查网络'));
+    document.head.appendChild(s);
+  });
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+}
+async function invReadPdf(buf) {
+  await invLoadPdfjs();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pages = [];
+  for(let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    pages.push(tc.items.filter(i => i.str != null).map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 })));
+  }
+  return pages;
+}
+
+// 把字块按高度排成一行一行，同一行里靠得近的合成一格
+function invBuildRows(pages) {
+  const out = [];
+  pages.forEach((toks, pi) => {
+    const ts = toks.filter(t => t.s && t.s.trim()).sort((a, b) => b.y - a.y || a.x - b.x);
+    const rows = [];
+    for(const t of ts) {
+      let r = rows.length ? rows[rows.length - 1] : null;
+      if(!r || Math.abs(r.y - t.y) > 3) { r = { y: t.y, toks: [] }; rows.push(r); }
+      r.toks.push(t);
+    }
+    for(const r of rows) {
+      r.toks.sort((a, b) => a.x - b.x);
+      const cells = [];
+      for(const t of r.toks) {
+        const last = cells[cells.length - 1];
+        const gap = last ? t.x - (last.x + last.w) : 99;
+        if(last && gap < 3.5) { last.s += (gap > 0.8 && !/\s$/.test(last.s) && !/^\s/.test(t.s) ? ' ' : '') + t.s; last.w = t.x + t.w - last.x; }
+        else cells.push({ s: t.s, x: t.x, w: t.w });
+      }
+      const cl = cells.map(c => ({ s: c.s.replace(/\s+/g, ' ').trim(), x: c.x, w: c.w })).filter(c => c.s);
+      if(cl.length) out.push({ page: pi, y: r.y, cells: cl, text: cl.map(c => c.s).join(' ') });
+    }
+  });
+  return out;
+}
+
+const INV_UOM = /^(pcs?|pc|unit|units|ctns?|carton|cartons|box|boxes|bx|pkts?|pack|packs|pk|btls?|bottle|bottles|tin|tins|can|cans|bag|bags|set|sets|pax|doz|dozen|dz|bdl|roll|rolls|tub|jar|pair|ea|each|nos|sht|slv|bkt|cs|case|cases|kg|ltr|bal|ikat)$/i;
+function invNum(s) {
+  s = String(s || '').trim();
+  if(!/^\(?-?(RM)?\d{1,3}(,\d{3})+(\.\d+)?\)?$|^\(?-?(RM)?\d+(\.\d+)?\)?$/i.test(s)) return null;
+  const v = parseFloat(s.replace(/[(),]/g, '').replace(/^-/, '').replace(/^RM/i, ''));
+  if(isNaN(v)) return null;
+  return /^\(|^-/.test(s) ? -v : v;
+}
+function invNear(a, b) { return Math.abs(a - b) <= Math.max(0.011, Math.abs(b) * 0.002); }
+function invParseDate(s) {
+  const mon = { jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, oct:10, nov:11, dec:12, mac:3, mei:5, ogo:8, okt:10, dis:12 };
+  let m = s.match(/\b(20\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})\b/);
+  if(m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  m = s.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/);
+  if(m && +m[2] <= 12 && +m[1] <= 31) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+  m = s.match(/\b(\d{1,2})[\s\-]([A-Za-z]{3})[A-Za-z]*[\s\-,]+(\d{2,4})\b/);
+  if(m && mon[m[2].toLowerCase()]) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + String(mon[m[2].toLowerCase()]).padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+  return null;
+}
+const INV_TOTAL_RE = /\b(grand\s*total|net\s*total|nett\s*total|total\s*(amount|payable|due|incl\w*|rm)?|jumlah(\s*besar)?|amount\s*due|balance\s*due)\b/i;
+const INV_NOT_ITEM_RE = /\b(sub\s*-?\s*total|total|jumlah|rounding|sst|gst|service\s*tax|tax|discount\s*total|balance|deposit\s*paid|amount\s*due|page\s*\d)\b/i;
+
+// 从一行行文字里找出货品行（数量 × 单价 ≈ 金额）、发票号、日期、总额
+function invParse(rows) {
+  const head = { no: '', date: '', total: null };
+  let qtyX = null, priceX = null, codeX = null, descX = null;
+  const lines = [];
+  for(const r of rows) {
+    const low = r.text.toLowerCase();
+    // 表头
+    const hq = r.cells.find(c => /^(qty|quantity|kuantiti|qty\.?|quan\w*)$/i.test(c.s) || /\bqty\b/i.test(c.s));
+    const hp = r.cells.find(c => /(unit\s*price|u\/price|price|harga)/i.test(c.s));
+    if(hq && hp) {
+      qtyX = hq.x + hq.w / 2; priceX = hp.x + hp.w / 2;
+      const hc = r.cells.find(c => /(item\s*code|stock\s*code|code|kod|sku)/i.test(c.s));
+      codeX = hc ? hc.x : null;
+      const hd = r.cells.find(c => /(description|item|product|particular|perkara|keterangan)/i.test(c.s) && c !== hc);
+      descX = hd ? hd.x : null;
+      continue;
+    }
+    if(!head.no) {
+      const m = r.text.match(/(?:invoice|inv|bill|doc(?:ument)?|ref(?:erence)?)\s*(?:no|number|num|#)\.?\s*[:：#]?\s*([A-Z0-9][A-Z0-9\-\/]{2,})/i);
+      if(m && /\d/.test(m[1])) head.no = m[1];
+    }
+    if(!head.date && /\b(date|tarikh)\b/i.test(low)) { const d = invParseDate(r.text); if(d) head.date = d; }
+    if(INV_TOTAL_RE.test(r.text) && !/sub\s*-?\s*total|total\s*qty|total\s*quantity|total\s*item/i.test(r.text)) {
+      const nums = r.text.split(' ').map(invNum).filter(v => v != null && v > 0);
+      if(nums.length) { const v = nums[nums.length - 1]; if(head.total == null || v > head.total) head.total = v; }
+    }
+    if(INV_NOT_ITEM_RE.test(r.text)) continue;
+
+    // 每格拆成字，记住在哪一格
+    const words = [];
+    r.cells.forEach((c, ci) => c.s.split(' ').forEach(s => words.push({ s, ci, x: c.x, cx: c.x + c.w / 2 })));
+    const numIdx = []; words.forEach((w, i) => { const v = invNum(w.s); if(v != null) { w.v = v; numIdx.push(i); } });
+    let hit = null;
+    for(let ai = numIdx.length - 1; ai >= Math.max(2, numIdx.length - 3) && !hit; ai--) {
+      const a = words[numIdx[ai]].v;
+      if(a < 0) continue;
+      for(let jj = ai - 1; jj >= 1 && !hit; jj--) {
+        for(let ii = jj - 1; ii >= 0 && !hit; ii--) {
+          const vi = words[numIdx[ii]].v, vj = words[numIdx[jj]].v;
+          if(vi < 0 || vj < 0) continue;
+          if(invNear(vi * vj, a) && (a > 0 || (vi > 0 || vj > 0))) hit = { i: numIdx[ii], j: numIdx[jj], a: numIdx[ai], disc: 0 };
+          // 中间有折扣（金额或 %）
+          if(!hit && ai - jj === 2) {
+            const kw = words[numIdx[jj + 1]];
+            if(invNear(vi * vj - kw.v, a) && kw.v > 0) hit = { i: numIdx[ii], j: numIdx[jj], a: numIdx[ai], disc: kw.v };
+          }
+        }
+      }
+    }
+    if(!hit && qtyX != null && !invParseDate(r.text) && /^\d{1,3}\.?$/.test(words[0] ? words[0].s : '') && /[a-z]{3,}/i.test(r.text)) {
+      // 没有价钱的行（赠品、样品、送的机）：行号开头，有「数量 + 单位」
+      let k = numIdx.find(n => n > 0 && words[n + 1] && INV_UOM.test(words[n + 1].s) && words[n].v > 0);
+      if(k == null && numIdx.length === 2 && numIdx[0] === 0 && numIdx[1] === words.length - 1 && words[numIdx[1]].v > 0 && words[numIdx[1]].v < 10000) k = numIdx[1];
+      if(k != null) hit = { i: k, j: k, a: null, disc: 0, nop: true };
+    }
+    if(!hit) {
+      // 不是货品行：可能是上一行货名的第二行（口味清单常常这样写）
+      const prev = lines[lines.length - 1];
+      if(prev && prev.page === r.page && /[a-z\u4e00-\u9fff]{2,}/i.test(r.text) && Math.abs(r.cells[0].x - prev.descX) < 30 &&
+         !(hq || hp) && numIdx.length <= 1 && prev.y - r.y < 40) {
+        prev.extra = (prev.extra ? prev.extra + ' ' : '') + r.text; prev.y = r.y;
+      }
+      continue;
+    }
+    // 哪个是数量、哪个是单价
+    let qi = hit.i, pi = hit.j;
+    const wi = words[hit.i], wj = words[hit.j];
+    if(hit.nop) {} else if(qtyX != null && priceX != null) {
+      if(Math.abs(wj.cx - qtyX) < Math.abs(wi.cx - qtyX)) { qi = hit.j; pi = hit.i; }
+    } else {
+      const di = /\.\d*[1-9]/.test(wi.s) || /\.\d{2}$/.test(wi.s), dj = /\.\d*[1-9]/.test(wj.s) || /\.\d{2}$/.test(wj.s);
+      if(di && !dj) { qi = hit.j; pi = hit.i; }
+    }
+    const qty = words[qi].v, price = hit.nop ? 0 : words[pi].v, amount = hit.nop ? 0 : words[hit.a].v;
+    if(!(qty > 0) || qty > 100000) continue;
+    // 货名 = 数量/单价前面的字；去掉行号、品号、单位
+    const first = Math.min(hit.i, hit.j);
+    let dw = words.slice(0, first);
+    let uom = '';
+    while(dw.length && INV_UOM.test(dw[dw.length - 1].s)) uom = dw.pop().s.toUpperCase();
+    const after = words[qi + 1];
+    if(!uom && after && INV_UOM.test(after.s)) uom = after.s.toUpperCase();
+    const cellsOf = []; for(const w of dw) { if(!cellsOf.length || cellsOf[cellsOf.length - 1].ci !== w.ci) cellsOf.push({ ci: w.ci, x: w.x, ws: [] }); cellsOf[cellsOf.length - 1].ws.push(w.s); }
+    if(cellsOf.length > 1 && cellsOf[0].ws.length === 1 && /^\d{1,3}\.?$/.test(cellsOf[0].ws[0])) cellsOf.shift();
+    else if(cellsOf.length && cellsOf[0].ws.length > 1 && /^\d{1,3}\.?$/.test(cellsOf[0].ws[0]) && cellsOf[0].ws.length > 2) cellsOf[0].ws.shift();
+    let code = '';
+    if(cellsOf.length > 1 && cellsOf[0].ws.length === 1) {
+      const c0 = cellsOf[0].ws[0];
+      const byCol = codeX != null && Math.abs(cellsOf[0].x - codeX) < 25;
+      if(byCol || (/\d/.test(c0) && /^[A-Z0-9][A-Z0-9\-\/._]{2,}$/i.test(c0))) { code = c0.toUpperCase(); cellsOf.shift(); }
+    }
+    const desc = cellsOf.map(c => c.ws.join(' ')).join(' ').trim();
+    if(!/[a-z\u4e00-\u9fff]/i.test(desc)) continue;
+    lines.push({ page: r.page, y: r.y, descX: cellsOf.length ? cellsOf[0].x : r.cells[0].x, code, desc, extra: '', uom,
+                 qty, price, disc: hit.disc, amount, noPrice: !!hit.nop });
+  }
+  const sum = lines.reduce((s, l) => s + (+l.amount || 0), 0);
+  if(!head.no) { for(const r of rows) { const m = r.text.match(/\b((?:INV|IV|SI|CS|TI|DO|BL)[\-\/]?\d[\w\-\/]*)\b/i); if(m) { head.no = m[1]; break; } } }
+  if(!head.date) { for(const r of rows) { const d = invParseDate(r.text); if(d) { head.date = d; break; } } }
+  return { head, lines, sum: Math.round(sum * 100) / 100 };
+}
+
+// ── 配对 ──
+function invNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ').trim(); }
+function invKeys(l) { const k = []; if(l.code) k.push('c:' + l.code.toUpperCase()); if(l.desc) k.push('n:' + invNorm(l.desc)); return k; }
+const INV_STOP = new Set(['x', 'the', 'of', 'and', 'pcs', 'pc', 'unit', 'ctn', 'box', 'pkt', 'new', 'n', 'a']);
+function invTok(s) {
+  const t = String(s || '').toLowerCase().replace(/(\d+(?:\.\d+)?)\s*(ml|l|g|gm|kg|s|mg|ltr|pcs|pc|k|puffs?)\b/g, '$1$2')
+    .replace(/([\u4e00-\u9fff])/g, ' $1 ').split(/[^a-z0-9.\u4e00-\u9fff]+/).map(x => x.replace(/^\.+|\.+$/g, '')).filter(x => x && !INV_STOP.has(x));
+  return [...new Set(t)];
+}
+const _invTokCache = new Map();
+function invItemTok(it) { const k = it.name; if(!_invTokCache.has(k)) _invTokCache.set(k, invTok(it.name)); return _invTokCache.get(k); }
+function invScore(dt, it) {
+  const tt = invItemTok(it);
+  if(!tt.length || !dt.length) return 0;
+  const wt = t => /\d/.test(t) ? 2 : 1;
+  let common = 0;
+  for(const t of tt) {
+    if(dt.includes(t)) common += wt(t);
+    else if(t.length >= 3 && dt.some(d => d.length >= 3 && (d.startsWith(t) || t.startsWith(d)))) common += 0.6 * wt(t);
+  }
+  const W = a => a.reduce((s, t) => s + wt(t), 0);
+  const dice = 2 * common / (W(dt) + W(tt));
+  const cover = common / W(tt);
+  return 0.5 * dice + 0.5 * cover;
+}
+function invStockItems() { return (items || []).filter(i => !i.bundle_components && !i.is_service); }
+function invSuggest(text, n) {
+  const dt = invTok(text);
+  return invStockItems().map(it => ({ it, sc: invScore(dt, it) })).filter(x => x.sc >= 0.3).sort((a, b) => b.sc - a.sc).slice(0, n || 3);
+}
+function invFind(tbl, id) { return (items || []).find(i => itemTable(i) === tbl && String(i.id) === String(id)) || null; }
+function invRef(it) { return { tbl: itemTable(it), id: String(it.id) }; }
+function invMatch(l) {
+  l.sugg = []; l.item = null; l.conf = 'none'; l.ok = false; l.mode = 'one'; l.mix = []; l.mixLater = false; l.ratio = 1; l.aliasHit = false; l.ratioEdited = false; l.ratioSrc = ''; l.ratioWarn = '';
+  const al = invKeys(l).map(k => INV.aliases[k]).find(a => a);
+  if(al) {
+    l.ratio = +al.ratio || 1; l.aliasHit = true;
+    if(al.skip) { l.mode = 'skip'; l.conf = 'sure'; return; }
+    if(Array.isArray(al.mix) && al.mix.length) {
+      l.mode = 'mix'; l.conf = 'sure';
+      l.mix = al.mix.map(m => invFind(m.tbl, m.id)).filter(Boolean).map(it => ({ ...invRef(it), n: 0 }));
+      return;
+    }
+    const it = invFind(al.item_tbl, al.item_id);
+    if(it) { l.item = invRef(it); l.conf = 'sure'; return; }
+  }
+  l.sugg = invSuggest(l.desc + ' ' + (l.extra || ''), 3);
+  const [a, b] = l.sugg;
+  if(a && a.sc >= 0.55 && (!b || a.sc - b.sc >= 0.08)) { l.item = invRef(a.it); l.conf = 'guess'; invAutoRatio(l, a.it); }
+}
+// 一个单位几个：先看记住的，再看库存页「批量快速编辑数量」里填的「📦每包」(pack_size)，
+// 有成本价的话用单价核对一下（单价 ÷ 每包 跟成本价比较接近 → 乘；单价本身接近成本价 → 不乘）
+function invAutoRatio(l, it) {
+  if(!it || l.aliasHit || l.ratioEdited) return;
+  const pack = Math.max(1, +it.pack_size || 1);
+  l.ratioSrc = ''; l.ratioWarn = '';
+  if(pack <= 1) { l.ratio = 1; return; }
+  const cost = +it.cost_price || 0, price = +l.price || 0;
+  if(cost > 0 && price > 0) {
+    const dPack = Math.abs(price / pack - cost) / cost, dOne = Math.abs(price - cost) / cost;
+    if(dOne < dPack) { l.ratio = 1; l.ratioSrc = 'cost1'; l.ratioWarn = `库存设定每包 ${pack} 个，但单价 ${lFmt(price)} 跟你的成本价 ${lFmt(cost)} 比较接近，所以先不乘，请看一下`; return; }
+  }
+  l.ratio = pack; l.ratioSrc = 'pack';
+}
+function invTotalQty(l) { return Math.round((+l.qty || 0) * (+l.ratio || 1) * 1000) / 1000; }
+function invMixSum(l) { return l.mix.reduce((s, m) => s + (+m.n || 0), 0); }
+function invLineState(l) {
+  if(l.mode === 'skip') return 'ok';
+  if(!(invTotalQty(l) > 0)) return 'bad';
+  if(l.mode === 'mix') {
+    if(l.mixLater) return 'later';
+    return (l.mix.length && invNear(invMixSum(l), invTotalQty(l)) && l.mix.every(m => +m.n > 0)) ? 'ok' : 'bad';
+  }
+  if(!l.item) return 'bad';
+  return (l.conf === 'sure' || l.ok) ? 'ok' : 'guess';
+}
+
+async function invLoadAliases(supId) {
+  INV.aliases = {};
+  if(!supId) return;
+  const { data, error } = await sb.from('supplier_item_aliases').select('*').eq('supplier_id', String(supId));
+  if(error) { console.warn('aliases', error); INV.aliasErr = error; return; }
+  INV.aliasErr = null;
+  for(const a of (data || [])) INV.aliases[a.alias_key] = a;
+}
+
+// ── 打开 / 关闭 ──
+function invModalEl() {
+  let el = document.getElementById('inv-modal');
+  if(!el) {
+    el = document.createElement('div');
+    el.id = 'inv-modal';
+    el.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2200;align-items:center;justify-content:center';
+    el.innerHTML = '<div id="inv-box" style="background:var(--bg);border-radius:var(--radius);width:760px;max-width:100vw;height:94vh;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.25);overflow:hidden"></div>';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+async function invOpen(supId) {
+  Object.assign(INV, { sup: supId || '', file: null, fileUrl: null, head: {}, lines: [], aliases: {}, opId: null, busy: false, onlyTodo: false, split: null, rawRows: [], existingId: null });
+  if(!_suppliers || !_suppliers.length) { try { await loadSuppliersWithTotals(); } catch(e) {} }
+  invModalEl().style.display = 'flex';
+  document.body.classList.add('modal-open');
+  invRender();
+}
+function invClose() {
+  if(INV.busy) return;
+  if(INV.lines.length && !INV.split && !confirm('还没入库，确定关掉？读到的资料会不见。')) return;
+  invModalEl().style.display = 'none';
+  document.body.classList.remove('modal-open');
+  INV.lines = [];
+}
+function invLocDefault() { try { return localStorage.getItem('invLoc') || 'home'; } catch(e) { return 'home'; } }
+
+async function invPickFile(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if(!file) return;
+  const st = document.getElementById('inv-st');
+  const say = (t, c) => { if(st) { st.textContent = t; st.style.color = c || 'var(--text2)'; } };
+  if(!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { say('请选 PDF 文件', 'var(--red)'); return; }
+  try {
+    say('⏳ 正在读 PDF…');
+    const pages = await invReadPdf(await file.arrayBuffer());
+    const rows = invBuildRows(pages);
+    INV.rawRows = rows;
+    if(!rows.length) { say('这个 PDF 读不到文字，可能是拍照或扫描的。这种要请供应商发电子版的 PDF。', 'var(--red)'); return; }
+    const res = invParse(rows);
+    if(!INV.sup) {
+      const top = invNorm(rows.slice(0, 15).map(r => r.text).join(' '));
+      const s = _suppliers.find(s => { const n = invNorm(s.name); return n.length >= 3 && top.includes(n); });
+      if(s) INV.sup = s.id;
+    }
+    INV.file = file; INV.fileUrl = null;
+    INV.head = { no: res.head.no || '', date: res.head.date || new Date().toISOString().slice(0, 10), total: res.head.total, sum: res.sum, loc: invLocDefault() };
+    if(!res.lines.length) { say('读到文字，但找不到货品行（数量 × 单价 = 金额）。点「看读到的字」截图给 Claude，我来调。', 'var(--amber)'); invRender(true); return; }
+    INV.lines = res.lines.map((l, i) => ({ ...l, i, pick: false, q: '' }));
+    await invRematch();
+  } catch(e) {
+    console.error('[INV] read', e);
+    say('读取失败：' + gMsg(e), 'var(--red)');
+  }
+}
+async function invRematch() {
+  await invLoadAliases(INV.sup);
+  INV.lines.forEach(invMatch);
+  INV.opId = null;
+  invRender();
+}
+async function invSetSup(v) {
+  INV.sup = v;
+  if(INV.lines.length) await invRematch(); else invRender();
+}
+
+// ── 画面 ──
+function invBizTag(it) { return (it._table === 'g_items' || it.business === 'K19') ? '杂货' : '电子烟'; }
+function invItemLabel(ref) {
+  const it = ref && invFind(ref.tbl, ref.id);
+  if(!it) return '<span style="color:var(--red)">（这样货找不到了）</span>';
+  return `<b>${gEsc(it.name)}</b> <span style="font-size:10px;color:var(--text3);border:1px solid var(--border);border-radius:4px;padding:0 4px">${invBizTag(it)}</span> <span style="font-size:11px;color:var(--text3)">家 ${+it.home_qty || 0} · 店 ${+it.shop_qty || 0}</span>`;
+}
+const INV_INP = 'padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-xs);font-size:13px;background:var(--bg);color:var(--text);font-family:inherit';
+function invRender(showRaw) {
+  const box = document.getElementById('inv-box'); if(!box) return;
+  const sp = INV.split;
+  const supOpts = `<option value="">-- 选供应商 --</option>` + (_suppliers || []).map(s => `<option value="${gEsc(s.id)}" ${String(s.id) === String(INV.sup) ? 'selected' : ''}>${gEsc(s.name)}</option>`).join('');
+  let body = '';
+  if(!INV.lines.length) {
+    body = `
+      <div style="padding:16px">
+        <div style="font-size:12px;color:var(--text3);margin-bottom:4px">供应商</div>
+        <select onchange="invSetSup(this.value)" style="${INV_INP};width:100%;margin-bottom:12px">${supOpts}</select>
+        <label style="display:block;padding:22px 10px;border:2px dashed var(--border);border-radius:var(--radius-xs);text-align:center;cursor:pointer;font-size:14px;color:var(--text2)">
+          📄 选发票 PDF<input type="file" accept=".pdf,application/pdf" style="display:none" onchange="invPickFile(this)">
+        </label>
+        <div id="inv-st" style="font-size:12px;color:var(--text2);margin-top:10px;min-height:18px"></div>
+        <div style="font-size:11px;color:var(--text3);margin-top:14px;line-height:1.6">
+          读完会列出每一行货，帮你配对 POS 里的货。配过一次的，下次同一个供应商会自动配好。<br>
+          确认后才入库，入库同时把这张发票和 PDF 存进供应商收据。
+        </div>
+        ${showRaw && INV.rawRows.length ? `<button class="btn" style="margin-top:10px;font-size:12px" onclick="invShowRaw()">🔍 看读到的字</button>` : ''}
+      </div>`;
+  } else {
+    const st = INV.lines.map(invLineState);
+    const nOk = st.filter(s => s === 'ok').length, nG = st.filter(s => s === 'guess').length, nBad = st.filter(s => s === 'bad').length, nL = st.filter(s => s === 'later').length;
+    const h = INV.head;
+    const diff = h.total != null ? Math.round((h.total - h.sum) * 100) / 100 : null;
+    const sumNote = sp ? '' : (h.total == null
+      ? `明细加起来 <b>${lFmt(h.sum)}</b>（没读到发票总额，请自己填）`
+      : (Math.abs(diff) <= 0.05
+        ? `✓ 明细加起来 <b>${lFmt(h.sum)}</b>，跟发票总额对得上`
+        : `<span style="color:var(--amber)">⚠ 明细加起来 ${lFmt(h.sum)}，发票总额 ${lFmt(h.total)}，差 ${lFmt(Math.abs(diff))}。可能有几行没读到，或有运费、税、折扣，请对一下 PDF。</span>`));
+    const nItems = invMoves().length, nPcs = invMoves().reduce((s, m) => s + m.qty, 0);
+    const todo = nG + nBad;
+    body = `
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">
+        ${sp ? `<div style="grid-column:1/-1;font-size:13px">拆箱分口味：<b>${gEsc(sp.title)}</b></div>` : `
+        <div><div style="font-size:11px;color:var(--text3)">供应商</div><select onchange="invSetSup(this.value)" style="${INV_INP};width:100%">${supOpts}</select></div>
+        <div><div style="font-size:11px;color:var(--text3)">发票号</div><input value="${gEsc(h.no)}" oninput="INV.head.no=this.value" style="${INV_INP};width:100%"></div>
+        <div><div style="font-size:11px;color:var(--text3)">日期</div><input type="date" value="${gEsc(h.date)}" onchange="INV.head.date=this.value" style="${INV_INP};width:100%"></div>
+        <div><div style="font-size:11px;color:var(--text3)">发票总额 RM</div><input type="number" step="0.01" value="${h.total != null ? h.total : ''}" oninput="INV.head.total=this.value===''?null:+this.value" style="${INV_INP};width:100%"></div>`}
+        <div><div style="font-size:11px;color:var(--text3)">入库到</div><select onchange="INV.head.loc=this.value;try{localStorage.setItem('invLoc',this.value)}catch(e){}" style="${INV_INP};width:100%">
+          <option value="home" ${h.loc === 'home' ? 'selected' : ''}>家里</option><option value="shop" ${h.loc === 'shop' ? 'selected' : ''}>店里</option></select></div>
+      </div>
+      <div style="padding:8px 16px;font-size:12px;color:var(--text2);border-bottom:1px solid var(--border)">
+        ${sumNote ? `<div style="margin-bottom:6px">${sumNote}</div>` : ''}
+        ${INV.aliasErr ? (INV_DRY ? `<div style="color:var(--text3);margin-bottom:6px">测试版：配对还不会记住，正式上线后才会记住。</div>` : `<div style="color:var(--amber);margin-bottom:6px">⚠ 读不到之前记住的配对（资料库还没跑新的 SQL？），这次全部要自己配。</div>`) : ''}
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          <span>共 <b>${INV.lines.length}</b> 行 · <span style="color:var(--green)">配好 ${nOk}</span> · <span style="color:var(--amber)">要确认 ${nG}</span> · <span style="color:var(--red)">要选货 ${nBad}</span>${nL ? ` · 等拆箱 ${nL}` : ''}</span>
+          <span style="flex:1"></span>
+          ${nG ? `<button class="btn" style="font-size:12px;padding:4px 10px" onclick="invAllGuessOk()">🟡 猜的都对</button>` : ''}
+          <button class="btn" style="font-size:12px;padding:4px 10px" onclick="INV.onlyTodo=!INV.onlyTodo;invRender()">${INV.onlyTodo ? '显示全部' : '只看要处理的'}</button>
+          ${INV.rawRows.length ? `<button class="btn" style="font-size:12px;padding:4px 10px" onclick="invShowRaw()">🔍 读到的字</button>` : ''}
+        </div>
+      </div>
+      <div id="inv-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px">
+        ${INV.lines.map((l, i) => (INV.onlyTodo && st[i] === 'ok') ? '' : invLineHtml(l, i)).join('')}
+      </div>
+      <div style="padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span id="inv-foot-note" style="font-size:12px;color:var(--text3);flex:1">${todo ? `还有 ${todo} 行要处理` : `会入库 ${nItems} 样货，共 ${nPcs} 个`}</span>
+        <button class="btn" onclick="invClose()">取消</button>
+        <button id="inv-go" class="btn btn-block" style="width:auto;margin:0;background:var(--green);border-color:var(--green);color:#fff;${todo || INV.busy ? 'opacity:.45;' : ''}" ${todo || INV.busy ? 'disabled' : ''} onclick="invConfirm()">${INV.busy ? '⏳ 入库中…' : (INV_DRY ? '👀 试按确认（不会入库）' : '✅ 确认入库')}</button>
+      </div>`;
+  }
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)">
+      <div style="font-size:16px;font-weight:700">📄 ${sp ? '拆箱分口味入库' : '发票 PDF 入库'}${INV_DRY ? ' <span style="font-size:11px;font-weight:700;color:#fff;background:var(--amber);border-radius:4px;padding:2px 6px;vertical-align:middle">测试版 · 不会入库</span>' : ''}</div>
+      <button onclick="invClose()" style="border:none;background:none;font-size:20px;cursor:pointer;color:var(--text3)">✕</button>
+    </div>${body}`;
+}
+function invLineHtml(l, i) {
+  const s = invLineState(l);
+  const dot = { ok: '🟢', guess: '🟡', bad: '🔴', later: '📦' }[s];
+  const border = { ok: 'var(--border)', guess: 'var(--amber)', bad: 'var(--red)', later: 'var(--border)' }[s];
+  const total = invTotalQty(l);
+  const modeBtn = (m, t) => `<button class="btn" style="font-size:11px;padding:3px 9px;${l.mode === m ? 'background:var(--text);color:var(--bg);border-color:var(--text)' : ''}" onclick="invSetMode(${i},'${m}')">${t}</button>`;
+  let match = '';
+  if(l.mode === 'skip') match = `<div style="font-size:12px;color:var(--text3)">这一行不入库（运费、按金、赠品之类）</div>`;
+  else if(l.mode === 'one') {
+    if(l.item && (l.conf === 'sure' || l.ok)) match = `<div style="font-size:13px">→ ${invItemLabel(l.item)} <button class="btn" style="font-size:11px;padding:2px 8px;margin-left:4px" onclick="invTogglePick(${i})">换</button>${l.conf === 'sure' && l.aliasHit ? ' <span style="font-size:10px;color:var(--text3)">记住的</span>' : ''}</div>`;
+    else if(l.item) match = `<div style="font-size:13px">🟡 猜是 ${invItemLabel(l.item)}<div style="margin-top:6px;display:flex;gap:6px"><button class="btn" style="font-size:12px;padding:3px 12px;background:var(--green);border-color:var(--green);color:#fff" onclick="invGuessOk(${i})">对</button><button class="btn" style="font-size:12px;padding:3px 12px" onclick="invTogglePick(${i})">不对，换</button></div></div>`;
+    else match = `<div style="font-size:12px;color:var(--red);margin-bottom:4px">还没配到货</div>`;
+    if(!l.item && l.sugg.length) match += `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">${l.sugg.map(x => `<button class="btn" style="font-size:11px;padding:3px 8px" onclick="invChoose(${i},'${itemTable(x.it)}','${gEsc(String(x.it.id))}')">${gEsc(x.it.name)}</button>`).join('')}</div>`;
+    if(!l.item || l.pick) match += invPickerHtml(i, 'one');
+  } else {
+    const sum = invMixSum(l);
+    match = `<div style="font-size:12px;color:var(--text2);margin-bottom:4px">这一行包了几种口味，分好的数量加起来要等于 <b>${total}</b>${l.extra ? '' : ''}</div>
+      ${l.mix.map((m, k) => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><div style="flex:1;font-size:12px">${invItemLabel(m)}</div>
+        ${l.mixLater ? '' : `<input type="number" min="0" inputmode="numeric" value="${m.n || ''}" placeholder="几个" oninput="invMixN(${i},${k},this.value)" style="${INV_INP};width:70px;text-align:center">`}
+        <button onclick="invMixDel(${i},${k})" style="border:none;background:none;color:var(--red);cursor:pointer;font-size:14px">✕</button></div>`).join('')}
+      ${l.mixLater ? '' : `<div id="inv-mixsum-${i}" style="font-size:12px;font-weight:700;color:${invNear(sum, total) ? 'var(--green)' : 'var(--amber)'}">已分 ${sum} / ${total}</div>`}
+      ${invPickerHtml(i, 'mix')}
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:6px;cursor:pointer"><input type="checkbox" ${l.mixLater ? 'checked' : ''} onchange="invMixLater(${i},this.checked)"> 等拆箱再分（这行先不入库，之后在这张发票里分）</label>`;
+  }
+  return `
+    <div id="inv-line-${i}" style="border:1px solid ${border};border-radius:var(--radius-xs);padding:10px;margin-bottom:8px;background:var(--surface)">
+      <div style="display:flex;gap:6px;align-items:flex-start">
+        <span>${dot}</span>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:13px;font-weight:700;word-break:break-word">${gEsc(l.desc)}${l.code ? ` <span style="font-size:11px;font-weight:400;color:var(--text3);font-family:'DM Mono',monospace">${gEsc(l.code)}</span>` : ''}</div>
+          ${l.extra ? `<div style="font-size:11px;color:var(--text3);word-break:break-word">${gEsc(l.extra)}</div>` : ''}
+          <div style="font-size:11px;color:var(--text3);margin-top:2px">单价 ${lFmt(l.price)}${l.disc ? ' · 折扣 ' + lFmt(l.disc) : ''} · 金额 ${lFmt(l.amount)}</div>
+        </div>
+      </div>
+      ${l.mode === 'skip' ? '' : `
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0;font-size:12px;color:var(--text2)">
+        <input type="number" min="0" step="any" inputmode="decimal" value="${l.qty}" oninput="invSetNum(${i},'qty',this.value)" style="${INV_INP};width:70px;text-align:center">
+        <span>${gEsc(l.uom || '单位')} ×</span>
+        <input type="number" min="1" step="any" inputmode="decimal" value="${l.ratio}" title="供应商 1 个单位 = 你几个" oninput="invSetNum(${i},'ratio',this.value)" style="${INV_INP};width:60px;text-align:center;${(+l.ratio === 1 && /CTN|CARTON|BOX|BX|PKT|PACK|PK|DOZ|DOZEN|DZ|BDL|CS|CASE/.test(l.uom) && !l.aliasHit) ? 'border-color:var(--amber)' : ''}">
+        <span>= <b id="inv-tot-${i}" style="color:var(--green);font-size:14px">${total}</b> 个</span>
+      </div>${invRatioNote(l)}`}
+      ${match}
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${modeBtn('one', '一样货')}${modeBtn('mix', '几种口味')}${modeBtn('skip', '不入库')}</div>
+    </div>`;
+}
+function invRatioNote(l) {
+  const it = l.mode === 'one' && l.item ? invFind(l.item.tbl, l.item.id) : null;
+  const bits = [];
+  if(l.ratioSrc === 'pack') bits.push(`📦 按库存设定每包 ${l.ratio} 个`);
+  if(l.aliasHit && +l.ratio > 1) bits.push(`📦 记住的：1 ${gEsc(l.uom || '单位')} = ${l.ratio} 个`);
+  if(it && +l.price > 0 && +l.ratio > 0) {
+    const per = +l.price / +l.ratio, cost = +it.cost_price || 0;
+    let t = `每个进价 ${lFmt(per)}`;
+    if(cost > 0) { t += `，你的成本价 ${lFmt(cost)}`; if(Math.abs(per - cost) / cost > 0.25) t = `<span style="color:var(--amber)">⚠ ${t}，差很多，看看每包数量对不对</span>`; }
+    bits.push(t);
+  }
+  let h = bits.length ? `<div style="font-size:11px;color:var(--text3);margin:-4px 0 6px">${bits.join(' · ')}</div>` : '';
+  if(l.ratioWarn) h += `<div style="font-size:11px;color:var(--amber);margin:-2px 0 6px">⚠ ${gEsc(l.ratioWarn)}</div>`;
+  return h;
+}
+function invPickerHtml(i, kind) {
+  const l = INV.lines[i];
+  return `<div style="margin-top:6px"><input id="inv-q-${i}" placeholder="🔍 打货名找（${kind === 'mix' ? '加一种口味' : '选货'}）" value="${gEsc(l.q || '')}" oninput="invSearch(${i},'${kind}',this.value)" style="${INV_INP};width:100%">
+    <div id="inv-res-${i}">${l.q ? invResultsHtml(i, kind, l.q) : ''}</div></div>`;
+}
+function invResultsHtml(i, kind, q) {
+  q = String(q || '').trim(); if(!q) return '';
+  const ql = q.toLowerCase();
+  const pool = invStockItems();
+  const sub = pool.filter(it => it.name.toLowerCase().includes(ql) || String(it.barcode || '') === q);
+  const fz = invSuggest(q, 8).map(x => x.it).filter(it => !sub.includes(it));
+  const list = [...sub, ...fz].slice(0, 8);
+  if(!list.length) return `<div style="font-size:12px;color:var(--text3);padding:6px">找不到。POS 里还没有这样货的话，要先在库存页加。</div>`;
+  const fn = kind === 'mix' ? 'invMixAdd' : 'invChoose';
+  return list.map(it => `<div onclick="${fn}(${i},'${itemTable(it)}','${gEsc(String(it.id))}')" style="padding:7px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px">${gEsc(it.name)} <span style="font-size:10px;color:var(--text3)">${invBizTag(it)} · 家 ${+it.home_qty || 0} · 店 ${+it.shop_qty || 0}</span></div>`).join('');
+}
+function invRerenderLine(i) {
+  const el = document.getElementById('inv-line-' + i);
+  if(el) el.outerHTML = invLineHtml(INV.lines[i], i);
+  invRefreshFoot();
+}
+function invRefreshFoot() {
+  // 只更新上面的统计和下面的按钮，不动正在打字的框
+  const st = INV.lines.map(invLineState);
+  const todo = st.filter(s => s === 'guess' || s === 'bad').length;
+  const go = document.getElementById('inv-go'), note = document.getElementById('inv-foot-note');
+  if(go) { go.disabled = !!todo || INV.busy; go.style.opacity = (todo || INV.busy) ? '.45' : ''; }
+  if(note) { const mv = invMoves(); note.textContent = todo ? `还有 ${todo} 行要处理` : `会入库 ${mv.length} 样货，共 ${mv.reduce((s, m) => s + m.qty, 0)} 个`; }
+}
+function invSearch(i, kind, v) { INV.lines[i].q = v; const r = document.getElementById('inv-res-' + i); if(r) r.innerHTML = invResultsHtml(i, kind, v); }
+function invTogglePick(i) { const l = INV.lines[i]; l.pick = !l.pick; l.q = ''; invRerenderLine(i); setTimeout(() => document.getElementById('inv-q-' + i)?.focus(), 30); }
+function invChoose(i, tbl, id) { const l = INV.lines[i]; l.item = { tbl, id: String(id) }; l.ok = true; l.conf = 'sure'; l.pick = false; l.q = ''; l.aliasHit = false; invAutoRatio(l, invFind(tbl, id)); invRerenderLine(i); invRenderStatsSoon(); }
+function invGuessOk(i) { INV.lines[i].ok = true; invRerenderLine(i); invRenderStatsSoon(); }
+function invAllGuessOk() { INV.lines.forEach(l => { if(l.mode === 'one' && l.item && l.conf === 'guess') l.ok = true; }); invRender(); }
+function invSetMode(i, m) {
+  const l = INV.lines[i]; l.mode = m; l.q = ''; l.pick = false;
+  if(m === 'mix' && !l.mix.length && l.item) l.mix = [{ ...l.item, n: 0 }];
+  invRerenderLine(i); invRenderStatsSoon();
+}
+function invSetNum(i, f, v) {
+  const l = INV.lines[i]; l[f] = v === '' ? 0 : +v;
+  if(f === 'ratio') { l.ratioEdited = true; l.ratioSrc = ''; l.ratioWarn = ''; }
+  const t = document.getElementById('inv-tot-' + i); if(t) t.textContent = invTotalQty(l);
+  if(l.mode === 'mix') { const ms = document.getElementById('inv-mixsum-' + i); if(ms) { const s = invMixSum(l), tot = invTotalQty(l); ms.textContent = `已分 ${s} / ${tot}`; ms.style.color = invNear(s, tot) ? 'var(--green)' : 'var(--amber)'; } }
+  invRefreshFoot();
+}
+function invMixAdd(i, tbl, id) { const l = INV.lines[i]; if(!l.mix.some(m => m.tbl === tbl && m.id === String(id))) l.mix.push({ tbl, id: String(id), n: 0 }); l.q = ''; invRerenderLine(i); setTimeout(() => document.getElementById('inv-q-' + i)?.focus(), 30); }
+function invMixDel(i, k) { INV.lines[i].mix.splice(k, 1); invRerenderLine(i); }
+function invMixN(i, k, v) { INV.lines[i].mix[k].n = v === '' ? 0 : +v; invSetNum(i, 'qty', String(INV.lines[i].qty)); }
+function invMixLater(i, on) { INV.lines[i].mixLater = !!on; invRerenderLine(i); invRenderStatsSoon(); }
+let _invStatsT = null;
+function invRenderStatsSoon() { clearTimeout(_invStatsT); _invStatsT = setTimeout(() => { const sc = document.getElementById('inv-list'); const top = sc ? sc.scrollTop : 0; if(document.activeElement && /^inv-q-/.test(document.activeElement.id || '')) return; invRender(); const sc2 = document.getElementById('inv-list'); if(sc2) sc2.scrollTop = top; }, 400); }
+function invShowRaw() {
+  const txt = INV.rawRows.map(r => 'p' + (r.page + 1) + ' | ' + r.cells.map(c => c.s).join(' ┃ ')).join('\n');
+  const html = `<div style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:2300;display:flex;align-items:center;justify-content:center;padding:12px" onclick="this.remove()">
+    <div style="background:var(--bg);border-radius:var(--radius);padding:14px;width:760px;max-width:100%;max-height:88vh;display:flex;flex-direction:column;gap:8px" onclick="event.stopPropagation()">
+      <div style="display:flex;justify-content:space-between"><b>读到的字（每行一列，┃ 是分格）</b><button class="btn" onclick="this.closest('[onclick]').parentElement.remove()">✕</button></div>
+      <pre style="flex:1;overflow:auto;font-size:11px;white-space:pre-wrap;background:var(--surface2);padding:8px;border-radius:6px;margin:0">${gEsc(txt)}</pre></div></div>`;
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+
+// ── 确认入库 ──
+function invMoves() {
+  const field = INV.head.loc === 'shop' ? 'shop_qty' : 'home_qty';
+  const out = [];
+  for(const l of INV.lines) {
+    const s = invLineState(l);
+    if(s !== 'ok' || l.mode === 'skip') continue;
+    if(l.mode === 'one') out.push({ tbl: l.item.tbl, id: l.item.id, field, qty: invTotalQty(l) });
+    else l.mix.forEach(m => { if(+m.n > 0) out.push({ tbl: m.tbl, id: m.id, field, qty: +m.n }); });
+  }
+  return out;
+}
+function invLineRecord(l) {
+  const nm = r => { const it = r && invFind(r.tbl, r.id); return it ? it.name : ''; };
+  const st = invLineState(l);
+  return { desc: l.desc, code: l.code || '', extra: l.extra || '', uom: l.uom || '', qty: +l.qty, price: +l.price, disc: +l.disc || 0, amount: +l.amount,
+           ratio: +l.ratio || 1, pcs: invTotalQty(l), mode: l.mode,
+           item: l.mode === 'one' && l.item ? { ...l.item, name: nm(l.item) } : null,
+           mix: l.mode === 'mix' ? l.mix.map(m => ({ tbl: m.tbl, id: m.id, name: nm(m), n: l.mixLater ? 0 : +m.n })) : null,
+           status: l.mode === 'skip' ? 'skip' : (st === 'later' ? 'later' : 'done') };
+}
+function invAliasRows(lines) {
+  const out = [];
+  for(const l of lines) {
+    const base = { supplier_id: String(INV.sup), ratio: +l.ratio || 1, sample_text: (l.desc || '').slice(0, 200) };
+    let a;
+    if(l.mode === 'skip') a = { ...base, skip: true, item_tbl: null, item_id: null, mix: null };
+    else if(l.mode === 'mix') { if(!l.mix.length) continue; a = { ...base, skip: false, item_tbl: null, item_id: null, mix: l.mix.map(m => ({ tbl: m.tbl, id: m.id })) }; }
+    else if(l.item) a = { ...base, skip: false, item_tbl: l.item.tbl, item_id: l.item.id, mix: null };
+    if(!a) continue;
+    for(const k of invKeys(l)) out.push({ ...a, alias_key: k });
+  }
+  return out;
+}
+async function invConfirm() {
+  if(INV.busy) return;
+  const st = INV.lines.map(invLineState);
+  if(st.some(s => s === 'guess' || s === 'bad')) { guardToast('还有几行要处理'); return; }
+  if(!INV.sup) { alert('请先选供应商'); return; }
+  if(!guardOnline('入库')) return;
+  const sp = INV.split;
+  const moves = invMoves();
+  let allowDup = false;
+  if(!sp) {
+    const h = INV.head;
+    if(!h.date) { alert('请填发票日期'); return; }
+    const no = String(h.no || '').trim();
+    INV.existingId = null;
+    if(no) {
+      const same = (_allInvoices || []).filter(x => String(x.supplier_id) === String(INV.sup) && String(x.invoice_number || '').trim() === no);
+      const stocked = same.find(x => x.stock_status);
+      if(stocked) {
+        if(!confirm(`这张发票（${no}）在 ${stocked.invoice_date} 已经入过库了。\n\n确定＝真的是另一批货，再入一次\n取消＝不入`)) return;
+        allowDup = true;
+      } else if(same.length) INV.existingId = same[0].id; // 之前手动记过这张发票 → 入库记在同一张上，不另开一张
+    }
+    if(!moves.length && !st.includes('later') && !confirm('这张发票没有要入库的货，只存发票，确定？')) return;
+  }
+  if(INV_DRY) { invDryRun(moves); return; }
+  INV.busy = true; invRender();
+  try {
+    let inv;
+    if(sp) {
+      const recs = sp.inv.stock_lines.slice();
+      INV.lines.forEach(l => { recs[l.srcIdx] = invLineRecord(l); });
+      inv = { id: sp.inv.id, stock_lines: recs, stock_status: recs.some(r => r.status === 'later') ? 'partial' : 'done' };
+    } else {
+      if(!INV.fileUrl) {
+        setSync('busy', '上传 PDF…');
+        const url = await uploadReceiptFile(INV.file);
+        if(!url) { setSync('err', 'PDF 上传失败'); return; }
+        INV.fileUrl = url;
+      }
+      const recs = INV.lines.map(invLineRecord);
+      const status = recs.some(r => r.status === 'later') ? 'partial' : 'done';
+      inv = INV.existingId
+        ? { id: INV.existingId, stock_lines: recs, stock_status: status, stock_location: INV.head.loc, receipt_image_url: INV.fileUrl }
+        : { supplier_id: INV.sup, invoice_number: String(INV.head.no || '').trim() || null, invoice_date: INV.head.date,
+            total_amount: +(INV.head.total != null ? INV.head.total : INV.head.sum) || 0, category: 'purchase', payment_method: 'transfer', paid_cash: false,
+            receipt_image_url: INV.fileUrl, stock_lines: recs, stock_status: status, stock_location: INV.head.loc };
+    }
+    if(!INV.opId) INV.opId = gNewOpId();
+    setSync('busy', '入库中…');
+    const { data, error } = await sb.rpc('pos_invoice_stockin', { p_op_id: INV.opId, p_invoice: inv, p_moves: moves, p_aliases: invAliasRows(INV.lines), p_allow_dup: allowDup });
+    if(error) {
+      if(gRpcMissing(error)) { setSync('err', '还没开通'); alert('要先在 Supabase 跑一段 SQL（inv1.sql）才可以用 PDF 入库。\n这次什么都没改。'); return; }
+      if(error.code) { INV.opId = null; setSync('err', '没有入库'); alert('没有入库，库存和发票都没改：\n' + gNameIds(gMsg(error), moves)); return; }
+      setSync('err', '结果未确认');
+      alert('网络不稳，不确定有没有入库成功。\n请再按一次「确认入库」：系统会先核对，已经入过的不会再加一次。');
+      return;
+    }
+    for(const l of ((data && data.lines) || [])) gLocalSync({ tbl: l.tbl, id: l.id, field: l.field }, +l.after);
+    const pcs = moves.reduce((s, m) => s + m.qty, 0);
+    const later = INV.lines.filter(l => invLineState(l) === 'later').length;
+    const where = INV.head.loc === 'shop' ? '店里' : '家里';
+    setSync('ok', `已入库 ${moves.length} 样 → ${where} · ${timeNow()}`);
+    guardToast(`✅ 已入库 ${moves.length} 样货，共 ${pcs} 个 → ${where}` + (data && data.already_done ? '（之前已经入好）' : '') + (later ? `\n${later} 行等拆箱再分` : '') + (INV.existingId ? '\n记在你之前加的那张发票上' : ''));
+    INV.lines = []; INV.busy = false;
+    invModalEl().style.display = 'none'; document.body.classList.remove('modal-open');
+    try { const sp2 = document.getElementById('page-stock'); if(sp2 && sp2.classList.contains('active')) renderItems(); } catch(e) {}
+    try { if(sp) closeInvoiceViewerModal(); _expandedSuppliers.add(sp ? sp.inv.supplier_id : INV.sup); await renderSuppliersPage(); } catch(e) {}
+  } catch(e) {
+    console.error('[INV] confirm', e);
+    setSync('err', '结果未确认');
+    alert('出错了，不确定有没有入库：' + gMsg(e) + '\n请再按一次「确认入库」，不会重复加。');
+  } finally {
+    INV.busy = false;
+    if(INV.lines.length) invRender();
+  }
+}
+
+// 测试版：只列出「如果真的确认，会入库什么」，什么都不写
+function invDryRun(moves) {
+  const where = INV.head.loc === 'shop' ? '店里' : '家里';
+  const by = new Map();
+  for(const m of moves) { const k = m.tbl + ':' + m.id; by.set(k, { ...m, qty: (by.get(k) ? by.get(k).qty : 0) + m.qty }); }
+  const rows = [...by.values()].map(m => { const it = invFind(m.tbl, m.id); const cur = it ? (+it[m.field] || 0) : 0;
+    return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px"><span>${gEsc(it ? it.name : m.id)}</span><span style="white-space:nowrap"><b style="color:var(--green)">+${m.qty}</b> <span style="color:var(--text3)">（${cur} → ${cur + m.qty}）</span></span></div>`; }).join('');
+  const nSkip = INV.lines.filter(l => l.mode === 'skip').length, nLater = INV.lines.filter(l => invLineState(l) === 'later').length;
+  const pcs = moves.reduce((s, m) => s + m.qty, 0);
+  const html = `<div id="inv-dry" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2300;display:flex;align-items:center;justify-content:center;padding:10px" onclick="if(event.target===this)this.remove()">
+    <div style="background:var(--bg);border-radius:var(--radius);padding:14px;width:520px;max-width:100%;max-height:88vh;display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>测试：如果真的确认，会这样入库</b><button class="btn" onclick="document.getElementById('inv-dry').remove()">✕</button></div>
+      <div style="font-size:12px;color:var(--amber);font-weight:700">这是测试版，库存和发票都没有改。</div>
+      <div style="font-size:12px;color:var(--text2)">${by.size} 样货，共 ${pcs} 个 → ${where}${nSkip ? ` · ${nSkip} 行不入库` : ''}${nLater ? ` · ${nLater} 行等拆箱` : ''}</div>
+      <div style="flex:1;overflow-y:auto">${rows || '<div style="font-size:12px;color:var(--text3)">没有要入库的货</div>'}</div>
+      <button class="btn btn-block" onclick="document.getElementById('inv-dry').remove()">回去继续看</button>
+    </div></div>`;
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+
+// ── 发票里显示入库记录；等拆箱的那几行可以之后再分 ──
+function invStockBadge(inv) {
+  if(inv.stock_status === 'done') return ' <span style="font-size:10px;font-weight:600;color:var(--green);border:1px solid var(--green);border-radius:4px;padding:1px 5px;margin-left:4px">📦 已入库</span>';
+  if(inv.stock_status === 'partial') return ' <span style="font-size:10px;font-weight:600;color:var(--amber);border:1px solid var(--amber);border-radius:4px;padding:1px 5px;margin-left:4px">📦 等拆箱</span>';
+  return '';
+}
+function invViewerStock(invoiceId) {
+  const el = document.getElementById('iv-stock'); if(!el) return;
+  const inv = (_allInvoices || []).find(i => i.id === invoiceId);
+  if(!inv || !Array.isArray(inv.stock_lines) || !inv.stock_lines.length) { el.innerHTML = ''; return; }
+  const loc = inv.stock_location === 'shop' ? '店里' : '家里';
+  const nLater = inv.stock_lines.filter(r => r.status === 'later').length;
+  el.innerHTML = `
+    <div style="border:1px solid var(--border);border-radius:var(--radius-xs);margin-top:12px;overflow:hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--surface2);font-size:11px;font-weight:700;color:var(--text2)">
+        <span>📦 入库记录 → ${loc}${inv.stocked_at ? ' · ' + new Date(inv.stocked_at).toLocaleString('zh-CN') : ''}</span>
+        ${nLater ? `<button class="btn" style="font-size:11px;padding:3px 10px;background:var(--amber);border-color:var(--amber);color:#fff" onclick="invOpenSplit('${inv.id}')">拆箱分口味（${nLater} 行）</button>` : ''}
+      </div>
+      ${inv.stock_lines.map(r => `<div style="padding:7px 10px;border-top:1px solid var(--border);font-size:12px">
+        <div style="color:var(--text3)">${gEsc(r.desc)} · ${r.qty}${r.uom ? ' ' + gEsc(r.uom) : ''}${r.ratio && r.ratio !== 1 ? ' × ' + r.ratio : ''}</div>
+        <div>${r.status === 'skip' ? '<span style="color:var(--text3)">不入库</span>'
+          : r.status === 'later' ? `<span style="color:var(--amber)">等拆箱再分（共 ${r.pcs} 个）</span>`
+          : r.mode === 'mix' ? (r.mix || []).map(m => `${gEsc(m.name)} × ${m.n}`).join('，')
+          : `${gEsc(r.item ? r.item.name : '')} × ${r.pcs}`}</div></div>`).join('')}
+    </div>`;
+}
+function invOpenSplit(invoiceId) {
+  const inv = (_allInvoices || []).find(i => i.id === invoiceId);
+  if(!inv) return;
+  const sup = (_suppliers || []).find(s => s.id === inv.supplier_id);
+  Object.assign(INV, { sup: inv.supplier_id, file: null, fileUrl: inv.receipt_image_url, aliases: {}, opId: null, busy: false, onlyTodo: false, rawRows: [], existingId: null,
+    split: { inv, title: (sup ? sup.name + ' ' : '') + (inv.invoice_number || inv.invoice_date) },
+    head: { no: inv.invoice_number || '', date: inv.invoice_date, total: null, sum: 0, loc: inv.stock_location || 'home' } });
+  INV.lines = inv.stock_lines.map((r, k) => ({ r, k })).filter(x => x.r.status === 'later').map(({ r, k }, i) => ({
+    i, srcIdx: k, desc: r.desc, code: r.code, extra: r.extra, uom: r.uom, qty: r.qty, price: r.price, disc: r.disc, amount: r.amount, ratio: r.ratio || 1,
+    mode: 'mix', mixLater: false, conf: 'sure', ok: true, item: null, sugg: [], pick: false, q: '',
+    mix: (r.mix || []).map(m => ({ tbl: m.tbl, id: m.id, n: 0 })).filter(m => invFind(m.tbl, m.id)) }));
+  invModalEl().style.display = 'flex';
+  document.body.classList.add('modal-open');
+  invRender();
+}
+if(typeof openInvoiceViewerModal === 'function') {
+  const _invOrigViewer = openInvoiceViewerModal;
+  openInvoiceViewerModal = function(id) { _invOrigViewer(id); try { invViewerStock(id); } catch(e) { console.error(e); } };
+}
+// INV_STOCKIN END
+// ═══════════════════════════════════════════════════════════════════
+
 function editInvoiceFromViewer() {
   if (!_currentInvoiceId) return;
   closeInvoiceViewerModal();
