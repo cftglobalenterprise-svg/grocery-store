@@ -15233,7 +15233,7 @@ function invModalEl() {
   return el;
 }
 async function invOpen(supId) {
-  Object.assign(INV, { headName: '', supFromAlias: false, sup: supId || '', file: null, fileUrl: null, head: {}, lines: [], aliases: {}, opId: null, busy: false, onlyTodo: true, split: null, rawRows: [], existingId: null });
+  Object.assign(INV, { draftNote: '', headName: '', supFromAlias: false, sup: supId || '', file: null, fileUrl: null, head: {}, lines: [], aliases: {}, opId: null, busy: false, onlyTodo: true, split: null, rawRows: [], existingId: null });
   if(!_suppliers || !_suppliers.length) { try { await loadSuppliersWithTotals(); } catch(e) {} }
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
@@ -15287,7 +15287,49 @@ async function invRematch() {
   await invLoadAliases(INV.sup);
   INV.lines.forEach(invMatch);
   INV.opId = null;
+  invLoadDraft();
   invRender();
+}
+// ── 边做边存：每改一下就存在这台设备，停电、关掉、刷新后重开同一张单，接着做 ──
+const INV_DRAFT_FIELDS = ['mode', 'item', 'ok', 'conf', 'ratio', 'ratioEdited', 'ratioSrc', 'ratioWarn', 'mix', 'mixLater', 'newItem', 'touched', 'skipBulk', 'qty', 'aliasHit'];
+function invDraftKey() {
+  if(INV.split || !INV.lines.length) return '';
+  return 'invDraft:' + [INV.sup, INV.head.no, INV.lines.length, INV.head.sum].join('|');
+}
+let _invDraftT = null;
+function invSaveDraft() {
+  clearTimeout(_invDraftT);
+  _invDraftT = setTimeout(() => {
+    const k = invDraftKey(); if(!k) return;
+    const lines = INV.lines.map(l => { const o = { d: l.desc }; for(const f of INV_DRAFT_FIELDS) o[f] = l[f]; return o; });
+    const touched = INV.lines.some(l => l.touched || l.ok || l.mode !== 'one' || l.ratioEdited);
+    try {
+      if(touched) localStorage.setItem(k, JSON.stringify({ at: Date.now(), loc: INV.head.loc, lines }));
+      // 只留最近 5 张单的进度
+      const ks = []; for(let n = 0; n < localStorage.length; n++) { const x = localStorage.key(n); if(x && x.startsWith('invDraft:')) ks.push(x); }
+      if(ks.length > 5) ks.map(x => { let at = 0; try { at = JSON.parse(localStorage.getItem(x)).at || 0; } catch(e) {} return [x, at]; }).sort((a, b) => a[1] - b[1]).slice(0, ks.length - 5).forEach(([x]) => localStorage.removeItem(x));
+    } catch(e) {}
+  }, 300);
+}
+function invLoadDraft() {
+  INV.draftNote = '';
+  const k = invDraftKey(); if(!k) return;
+  let d = null; try { d = JSON.parse(localStorage.getItem(k) || 'null'); } catch(e) {}
+  if(!d || !Array.isArray(d.lines) || d.lines.length !== INV.lines.length) return;
+  let n = 0;
+  d.lines.forEach((o, i) => {
+    const l = INV.lines[i]; if(!l || o.d !== l.desc) return;
+    if(!(o.touched || o.ok || o.mode !== 'one' || o.ratioEdited)) return;
+    for(const f of INV_DRAFT_FIELDS) if(o[f] !== undefined) l[f] = o[f];
+    n++;
+  });
+  if(d.loc) INV.head.loc = d.loc;
+  if(n) INV.draftNote = `接着上次做的：${n} 行已经帮你填回去了（${new Date(d.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`;
+}
+function invClearDraft() { const k = invDraftKey(); if(k) try { localStorage.removeItem(k); } catch(e) {} }
+async function invRestart() {
+  if(!confirm('清掉这张单上次做到一半的进度，重新开始？（已经记住的配对不会清）')) return;
+  invClearDraft(); INV.lines.forEach(l => { l.touched = false; }); await invLoadAliases(INV.sup); INV.lines.forEach(invMatch); INV.draftNote = ''; invRender();
 }
 // PDF 上面印的公司名（例如 NYONYA DYNASTY SDN BHD）跟你记的供应商名（店名）不一样 → 记住这两个是同一家，下次自动选
 function invHeadName(rows) {
@@ -15365,6 +15407,7 @@ const INV_GROUPS = [
   { k: 'later', t: '📦 等拆箱再分', d: '' },
 ];
 function invReviewHtml(supOpts) {
+  invSaveDraft();
   const sp = INV.split, h = INV.head;
   const iss = INV.lines.map(invIssue);
   const cnt = k => iss.filter(x => x === k).length;
@@ -15400,11 +15443,13 @@ function invReviewHtml(supOpts) {
     list = `<div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface);margin-top:10px">${INV.lines.map((l, i) => invRowHtml(i, iss[i])).join('')}</div>`;
   }
   const mv = invMoves(), pcs = mv.reduce((s2, m) => s2 + m.qty, 0);
-  const goTxt = INV.busy ? '⏳ 入库中…' : todo ? `还有 ${todo} 行要你看` : (INV_DRY ? `👀 试按确认 · ${mv.length} 样货 ${pcs} 个` : `✅ 确认入库 · ${mv.length} 样货 ${pcs} 个`);
+  const goTxt = INV.busy ? '⏳ 入库中…' : INV_DRY ? (todo ? `👀 试按确认（先记下做好的，还有 ${todo} 行）` : `👀 试按确认 · ${mv.length} 样货 ${pcs} 个`) : todo ? `还有 ${todo} 行要你看` : `✅ 确认入库 · ${mv.length} 样货 ${pcs} 个`;
+  const goOff = (!INV_DRY && todo) || INV.busy;
   return `
     <div style="padding:12px 14px;border-bottom:1px solid var(--border)">${head}</div>
     <div id="inv-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px">
       <div style="display:flex;gap:8px">${big('var(--surface2)', 'var(--text)', INV.lines.length, '行')}<div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=false;invRender()">${big('var(--surface2)', 'var(--green)', nOk, '已配好 ▸')}</div><div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=true;invRender()">${big('var(--surface2)', todo ? 'var(--amber)' : 'var(--green)', todo, '要你看')}</div></div>
+      ${INV.draftNote ? `<div style="font-size:12px;color:var(--blue);margin-top:8px">💾 ${gEsc(INV.draftNote)} <a href="#" onclick="invRestart();return false" style="color:var(--text3);margin-left:6px">重新开始</a></div>` : `<div style="font-size:11px;color:var(--text3);margin-top:8px">💾 边做边存在这台设备，关掉或停电，重开同一张单会接着做</div>`}
       ${nG && INV.onlyTodo ? `<button class="btn btn-block" style="margin-top:10px;font-size:14px;padding:10px;background:var(--amber);border-color:var(--amber);color:#fff;font-weight:700" onclick="invAllGuessOk()">🟡 猜的 ${nG} 行都对</button>` : ''}
       ${INV.aliasErr && INV_DRY ? `<div style="font-size:11px;color:var(--text3);margin-top:8px">测试版：配对还不会记住，正式上线后才会记住。</div>` : INV.aliasErr ? `<div style="font-size:11px;color:var(--amber);margin-top:8px">⚠ 读不到之前记住的配对，这次要自己配。</div>` : ''}
       ${list}
@@ -15415,7 +15460,7 @@ function invReviewHtml(supOpts) {
     </div>
     <div style="padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--border);display:flex;gap:8px">
       <button class="btn" style="padding:12px 16px" onclick="invClose()">取消</button>
-      <button id="inv-go" class="btn btn-block" style="flex:1;margin:0;padding:13px;font-size:15px;font-weight:700;background:${todo ? 'var(--surface2)' : 'var(--green)'};border-color:${todo ? 'var(--border)' : 'var(--green)'};color:${todo ? 'var(--text3)' : '#fff'}" ${todo || INV.busy ? 'disabled' : ''} onclick="invConfirm()">${goTxt}</button>
+      <button id="inv-go" class="btn btn-block" style="flex:1;margin:0;padding:13px;font-size:15px;font-weight:700;background:${goOff ? 'var(--surface2)' : 'var(--green)'};border-color:${goOff ? 'var(--border)' : 'var(--green)'};color:${goOff ? 'var(--text3)' : '#fff'}" ${goOff ? 'disabled' : ''} onclick="invConfirm()">${goTxt}</button>
     </div>`;
 }
 function invRowHtml(i, k) {
@@ -15600,7 +15645,8 @@ function invRefreshFoot() {
   const st = INV.lines.map(invLineState);
   const todo = st.filter(s => s === 'guess' || s === 'bad').length;
   const go = document.getElementById('inv-go'), note = document.getElementById('inv-foot-note');
-  if(go) { go.disabled = !!todo || INV.busy; go.style.opacity = (todo || INV.busy) ? '.45' : ''; }
+  if(go) { const off = (!INV_DRY && !!todo) || INV.busy; go.disabled = off; go.style.opacity = off ? '.45' : ''; }
+  invSaveDraft();
   if(note) { const mv = invMoves(); note.textContent = todo ? `还有 ${todo} 行要处理` : `会入库 ${mv.length} 样货，共 ${mv.reduce((s, m) => s + m.qty, 0)} 个`; }
 }
 function invSearch(i, kind, v) { INV.lines[i].q = v; const r = document.getElementById('inv-res-' + i); if(r) r.innerHTML = invResultsHtml(i, kind, v); }
@@ -15667,6 +15713,7 @@ function invAliasRows(lines) {
   const supNm = ((_suppliers || []).find(s => String(s.id) === String(INV.sup)) || {}).name || '';
   if(hk && invNorm(supNm) !== hk) out.push({ supplier_id: String(INV.sup), alias_key: 'h:' + hk, ratio: 1, skip: false, item_tbl: null, item_id: null, mix: null, sample_text: INV.headName });
   for(const l of lines) {
+    if(invIssue(l) !== 'ok' && invIssue(l) !== 'later') continue; // 还没处理好的行不记，下次再问
     const base = { supplier_id: String(INV.sup), ratio: +l.ratio || 1, sample_text: (l.desc || '').slice(0, 200) };
     let a;
     if(l.mode === 'new') continue; // 新货还没有编号，建好之后才记配对
@@ -15682,7 +15729,7 @@ function invAliasRows(lines) {
 async function invConfirm() {
   if(INV.busy) return;
   const st = INV.lines.map(invLineState);
-  if(st.some(s => s === 'guess' || s === 'bad')) { guardToast('还有几行要处理'); return; }
+  if(!INV_DRY && st.some(s => s === 'guess' || s === 'bad')) { guardToast('还有几行要处理'); return; }
   if(!INV.sup) { alert('请先选供应商'); return; }
   if(!guardOnline('入库')) return;
   const sp = INV.split;
@@ -15748,6 +15795,7 @@ async function invConfirm() {
     const where = INV.head.loc === 'shop' ? '店里' : '家里';
     setSync('ok', `已入库 ${moves.length} 样 → ${where} · ${timeNow()}`);
     guardToast(`✅ 已入库 ${moves.length} 样货，共 ${pcs} 个 → ${where}` + (data && data.already_done ? '（之前已经入好）' : '') + (later ? `\n${later} 行等拆箱再分` : '') + (INV.existingId ? '\n记在你之前加的那张发票上' : ''));
+    invClearDraft();
     INV.lines = []; INV.busy = false;
     invModalEl().style.display = 'none'; document.body.classList.remove('modal-open');
     try { const sp2 = document.getElementById('page-stock'); if(sp2 && sp2.classList.contains('active')) renderItems(); } catch(e) {}
@@ -15778,7 +15826,8 @@ function invDryRun(moves) {
   const html = `<div id="inv-dry" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2300;display:flex;align-items:center;justify-content:center;padding:10px" onclick="if(event.target===this)this.remove()">
     <div style="background:var(--bg);border-radius:var(--radius);padding:14px;width:520px;max-width:100%;max-height:88vh;display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:center"><b>测试：如果真的确认，会这样入库</b><button class="btn" onclick="document.getElementById('inv-dry').remove()">✕</button></div>
-      <div style="font-size:12px;color:var(--amber);font-weight:700">这是测试版，库存和发票都没有改。你配的货先记在这台设备，再打开同一张 PDF 就会自动配好。</div>
+      <div style="font-size:12px;color:var(--amber);font-weight:700">这是测试版，库存和发票都没有改。你配好的货已经记在这台设备，再打开同一张 PDF 就会自动配好。</div>
+      ${(() => { const left = INV.lines.filter(l => { const x = invIssue(l); return x !== 'ok' && x !== 'later'; }).length; return left ? `<div style="font-size:12px;color:var(--text2)">还有 ${left} 行没处理，不会算进下面，下次打开会接着列出来。</div>` : ''; })()}
       <div style="font-size:12px;color:var(--text2)">现有的 ${by.size} 样货共 ${pcs} 个${news.length ? `，新货 ${news.length} 样共 ${news.reduce((a, l) => a + invTotalQty(l), 0)} 个` : ''} → ${where}${nSkip ? ` · ${nSkip} 行不入库` : ''}${nLater ? ` · ${nLater} 行等拆箱` : ''}</div>
       <div style="flex:1;overflow-y:auto">${rows ? `<div style="font-size:13px;font-weight:700">📦 现有的货加库存（${by.size} 样）</div>` + rows : ''}${newHtml}${!rows && !newHtml ? '<div style="font-size:12px;color:var(--text3)">没有要入库的货</div>' : ''}</div>
       <button class="btn btn-block" onclick="document.getElementById('inv-dry').remove()">回去继续看</button>
