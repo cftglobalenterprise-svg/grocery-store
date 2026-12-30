@@ -2870,12 +2870,29 @@ const POS_RPC = POS_GUARD && (() => { try { return localStorage.getItem('posRpc'
 // 紧急关闭：localStorage.setItem('posOffline','0') 再重新整理 → 退回第一段的结账做法（断网不能结账）。
 // 关掉离线快取（service worker）：localStorage.setItem('posSW','0') 再重新整理两次。
 const POS_OFFLINE = POS_RPC && (() => { try { return localStorage.getItem('posOffline') !== '0'; } catch(e) { return true; } })();
+// ── POS_LEAN 开关（省流量模式，预设关闭）──────────────────────────────
+// 开启：localStorage.setItem('posLean','1') 再重新整理；关闭：localStorage.removeItem('posLean') 再重新整理。
+// 手机没有 console：网址后面加 ?lean=1 打开、?lean=0 关闭（只影响这一台设备）。
+var _leanUrlMsg = '';
+try { const _lq = new URLSearchParams(location.search).get('lean');
+  if(_lq === '1') { localStorage.setItem('posLean', '1'); _leanUrlMsg = '这台设备已开启省流量模式'; }
+  else if(_lq === '0') { localStorage.removeItem('posLean'); _leanUrlMsg = '这台设备已关闭省流量模式（用回旧做法）'; }
+  if(_lq === '1' || _lq === '0') { const _u = new URL(location.href); _u.searchParams.delete('lean'); history.replaceState(null, '', _u.pathname + _u.search + _u.hash); }
+} catch(e) {}
+const POS_LEAN = (() => { try { return localStorage.getItem('posLean') === '1'; } catch(e) { return false; } })();
+var _leanLive = false, _leanDownAt = 0, _leanHiddenAt = 0, _leanRawA = null, _leanRawK = null, _leanKOk = true;
+var _leanAt = { items: 0, orders: 0 }, _leanLoading = { items: 0, orders: 0 }, _leanPending = { items: [], orders: [] };
+var _leanEvtAt = { items: 0, orders: 0 }, _leanWriteAt = { items: 0, orders: 0 }, _leanWatchFor = { items: 0, orders: 0 };
+var _leanBroken = { items: false, orders: false }, _leanTimers = { items: null, orders: null };
+var _leanStats = { full: { items: 0, orders: 0 }, local: { items: 0, orders: 0 }, events: 0, watchdog: 0, targeted: 0 };
+var _leanTouched = { items: [], ops: [] };
 
 // 给每个 Supabase 请求加逾时：写入 20 秒、读取 45 秒。逾时＝「结果未确认」（请求可能已在伺服器端生效），
 // 不是「确定失败」，后面的防重复逻辑会用读回验证来处理。realtime(WebSocket)不走 fetch，不受影响。
 function fetchWithTimeout(input, init) {
   init = init || {};
   const method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+  if(POS_LEAN) { try { gLeanNoteWrite(input, init, method); } catch(e) {} }
   const ms = (method === 'GET' || method === 'HEAD') ? 45000 : 20000;
   const ctl = new AbortController();
   const outer = init.signal;
@@ -2976,7 +2993,7 @@ async function init() {
   }
 }
 
-async function loadItems() {
+async function _loadItemsFull() {
   // Load both businesses in parallel
   const [resA, resK] = await Promise.all([
     sb.from('items').select('*').order('created_at'),
@@ -2986,6 +3003,7 @@ async function loadItems() {
   // Tag business field
   const aItems = (resA.data || []).map(x => ({ ...x, business: x.business || 'A', _table: 'items' }));
   const kItems = (resK.data || []).map(x => ({ ...x, business: x.business || 'K19', _table: 'g_items' }));
+  if(POS_LEAN) gLeanSetRawItems(aItems, kItems, !resK.error); // 省流量模式：存一份原始资料，之后只套用变动
   items = [...aItems, ...kItems];
   gOffAfterItemsLoaded(aItems, kItems, !resK.error); // 离线模式：存一份到本机，并扣掉本机还没上传的单
   _catDropdownsDirty = true; // 商品数据变了，下次画库存列表时需要重建分类下拉选单
@@ -3485,6 +3503,7 @@ async function gCheckoutInner(payMethod, creditName, discountAmt) {
   let stale = false;
   if(useOffline && navigator.onLine === false) stale = true;
   else {
+    if(POS_LEAN) gLeanTouchCart(instoreCart); // 省流量模式：只抓购物车那几件的最新库存
     try { await (useOffline ? gOffWithTimeout(loadItems(), 5000) : loadItems()); }
     catch(e) {
       if(useOffline) { stale = true; _offLastNetFail = Date.now(); gOffUpdateBar(); }
@@ -4582,7 +4601,7 @@ async function restoreOrderStock(order) {
 
 const ORDERS_LOAD_DAYS = 90; // 日常载入只抓最近这么多天，避免记忆体随时间无限增长
 
-async function loadOrders() {
+async function _loadOrdersFull() {
   const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - ORDERS_LOAD_DAYS);
   const cutoffISO = cutoff.toISOString();
   async function fetchAll(table, extraMap) {
@@ -4669,15 +4688,270 @@ const _debouncedLoadOrders = _debounce(async () => {
 
 function subscribeRealtime() {
   sb.channel('db-changes')
-    .on('postgres_changes', {event:'*', schema:'public', table:'items'}, () => _debouncedLoadItems())
-    .on('postgres_changes', {event:'*', schema:'public', table:'g_items'}, () => _debouncedLoadItems())
-    .on('postgres_changes', {event:'*', schema:'public', table:'orders'}, () => _debouncedLoadOrders())
-    .on('postgres_changes', {event:'*', schema:'public', table:'g_orders'}, () => _debouncedLoadOrders())
+    .on('postgres_changes', {event:'*', schema:'public', table:'items'}, (p) => POS_LEAN ? gLeanOnEvent('items', 'items', p) : _debouncedLoadItems())
+    .on('postgres_changes', {event:'*', schema:'public', table:'g_items'}, (p) => POS_LEAN ? gLeanOnEvent('items', 'g_items', p) : _debouncedLoadItems())
+    .on('postgres_changes', {event:'*', schema:'public', table:'orders'}, (p) => POS_LEAN ? gLeanOnEvent('orders', 'orders', p) : _debouncedLoadOrders())
+    .on('postgres_changes', {event:'*', schema:'public', table:'g_orders'}, (p) => POS_LEAN ? gLeanOnEvent('orders', 'g_orders', p) : _debouncedLoadOrders())
     .subscribe((status)=>{
+      try { gLeanStatus(status); } catch(e) {}
       if(status==='SUBSCRIBED') setSync('ok','实时同步已开启');
       else if(status==='CLOSED') setSync('err','连接断开，请刷新');
     });
 }
+
+
+// ═══════════════════════════════════════════════════════════════════
+// POS_LEAN BEGIN —— 省流量模式（每台设备自己开关，预设关闭）
+// 旧做法：任何一台设备有变动（卖一单、改库存），每台开着的设备都把「全部商品」和「90 天全部订单」重新下载一次。
+// 省流量模式：实时连线送来的那一笔变动直接套用到手上的资料，不再整批重新下载。
+// 只有这些时候才整批下载：开机、断线重连后、离开画面超过 15 分钟回来、上次整批下载超过 60 分钟、
+// 自己刚写入资料但 5 秒内没收到实时通知（表示实时连线可能有问题，退回旧做法直到重新连线）。
+// 开启：localStorage.setItem('posLean','1') 再重新整理；关闭：localStorage.removeItem('posLean') 再重新整理。
+// ═══════════════════════════════════════════════════════════════════
+const LEAN_MAX_AGE = 60 * 60 * 1000;   // 整批资料最多用这么久，之后重新整批下载一次
+const LEAN_HIDDEN_MS = 15 * 60 * 1000; // 画面离开超过这么久，回来时整批下载一次
+const LEAN_WATCH_MS = 5000;            // 自己写入后等实时通知的时间
+
+function gLeanFresh(kind) {
+  if(!POS_LEAN || !_leanLive || _leanBroken[kind] || !_leanAt[kind]) return false;
+  if(kind === 'items' && (!_leanRawA || !_leanKOk)) return false;
+  return Date.now() - _leanAt[kind] < LEAN_MAX_AGE;
+}
+// 整批下载（旧做法），记下时间；下载途中收到的实时变动先存着，下载完再套用，避免被旧快照盖掉
+async function gLeanFull(kind, fn) {
+  if(!POS_LEAN) return fn();
+  const t0 = Date.now();
+  _leanLoading[kind]++;
+  _leanStats.full[kind]++;
+  try { await fn(); _leanAt[kind] = t0; }
+  finally {
+    _leanLoading[kind]--;
+    if(!_leanLoading[kind]) gLeanReplay(kind);
+  }
+}
+async function loadItems() {
+  if(gLeanFresh('items')) { _leanStats.local.items++; await gLeanFetchTouched(); gLeanRebuildItems(); gLeanWatch('items'); return; }
+  return gLeanFull('items', _loadItemsFull);
+}
+async function loadOrders() {
+  if(gLeanFresh('orders')) { _leanStats.local.orders++; await gLeanFetchTouched(); gLeanOrdersTail(); gLeanWatch('orders'); return; }
+  return gLeanFull('orders', _loadOrdersFull);
+}
+// _loadItemsFull 拿到伺服器资料时存一份原始资料（复制），之后实时变动就改这份
+function gLeanSetRawItems(aItems, kItems, kOk) {
+  if(!POS_LEAN) return;
+  _leanRawA = aItems.map(x => Object.assign({}, x));
+  _leanRawK = kItems.map(x => Object.assign({}, x));
+  _leanKOk = kOk !== false;
+}
+// 用原始资料重建 items，再扣掉本机还没上传的离线单（跟 loadItems 后半段一样）
+function gLeanRebuildItems() {
+  if(!_leanRawA) return;
+  const aItems = _leanRawA.map(x => Object.assign({}, x));
+  const kItems = _leanRawK.map(x => Object.assign({}, x));
+  items = [...aItems, ...kItems];
+  gOffAfterItemsLoaded(aItems, kItems, _leanKOk);
+  _catDropdownsDirty = true;
+  const stockPage = document.getElementById('page-stock');
+  if(stockPage && stockPage.classList.contains('active')) renderItems();
+  const ovPage = document.getElementById('page-overview');
+  if(ovPage && ovPage.classList.contains('active')) renderOverview();
+}
+// 跟 loadOrders 后半段一样：排序、清掉已上传的离线单、重画
+function gLeanOrdersTail() {
+  orders.sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+  if(POS_OFFLINE && gOffPruneCommitted()) { gOffUpdateBar(); if(gLeanFresh('items')) gLeanSched('items'); }
+  const ordersPage = document.getElementById('page-orders');
+  if(ordersPage && ordersPage.classList.contains('active')) renderOrders();
+  renderInstoreHistory();
+  renderDashboard();
+  renderOrdDashboard();
+}
+function gLeanDefined(o) { const r = {}; for(const k in (o || {})) if(o[k] !== undefined) r[k] = o[k]; return r; }
+function gLeanKey(p) { const r = (p.new && p.new.id != null) ? p.new : (p.old || {}); return r.id == null ? null : String(r.id); }
+function gLeanApplyItem(table, p) {
+  const arr = table === 'g_items' ? _leanRawK : _leanRawA;
+  const key = gLeanKey(p);
+  if(!arr || key == null) return false;
+  const i = arr.findIndex(x => String(x.id) === key);
+  if(p.eventType === 'DELETE') { if(i >= 0) arr.splice(i, 1); return true; }
+  const row = Object.assign({}, i >= 0 ? arr[i] : {}, gLeanDefined(p.new));
+  row.business = row.business || (table === 'g_items' ? 'K19' : 'A');
+  row._table = table;
+  if(i >= 0) arr[i] = row; else arr.push(row);
+  return true;
+}
+function gLeanApplyOrder(table, p) {
+  const key = gLeanKey(p);
+  if(key == null) return false;
+  const biz = table === 'g_orders' ? 'K19' : 'A';
+  const i = orders.findIndex(o => o.business === biz && String(o.id) === key);
+  if(p.eventType === 'DELETE') { if(i >= 0) orders.splice(i, 1); return true; }
+  const row = Object.assign({}, i >= 0 ? orders[i] : {}, gLeanDefined(p.new), { business: biz });
+  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - ORDERS_LOAD_DAYS);
+  const keep = !row.voided && (new Date(row.created_at) >= cutoff || row.status === 'pending');
+  if(!keep) { if(i >= 0) orders.splice(i, 1); return true; }
+  if(i >= 0) orders[i] = row; else orders.push(row);
+  return true;
+}
+function gLeanSched(kind) {
+  clearTimeout(_leanTimers[kind]);
+  _leanTimers[kind] = setTimeout(() => {
+    try {
+      if(kind === 'items') gLeanRebuildItems();
+      else { gLeanOrdersTail(); }
+      setSync('ok', '已同步 · ' + timeNow());
+    } catch(e) { console.error('[POS_LEAN] 重画失败', e); }
+  }, 400);
+}
+// 实时连线送来一笔变动
+function gLeanOnEvent(kind, table, p) {
+  _leanEvtAt[kind] = Date.now();
+  _leanBroken[kind] = false;
+  _leanStats.events++;
+  if(!p || !p.eventType || (p.errors && p.errors.length) || (kind === 'items' ? !_leanRawA : !_leanAt[kind])) {
+    // 资料不完整，或还没整批下载过 → 旧做法
+    if(_leanLoading[kind] && p && p.eventType) { _leanPending[kind].push([table, p]); return; }
+    gLeanForce(kind); return;
+  }
+  if(_leanLoading[kind]) {
+    if(_leanPending[kind].length > 2000) { _leanPending[kind] = []; _leanAt[kind] = 0; return; }
+    _leanPending[kind].push([table, p]); return;
+  }
+  const ok = kind === 'items' ? gLeanApplyItem(table, p) : gLeanApplyOrder(table, p);
+  if(!ok) { gLeanForce(kind); return; }
+  gLeanSched(kind);
+}
+function gLeanReplay(kind) {
+  const list = _leanPending[kind]; _leanPending[kind] = [];
+  if(!list.length) return;
+  for(const [table, p] of list) {
+    if(kind === 'items') { if(!gLeanApplyItem(table, p)) { gLeanForce(kind); return; } }
+    else if(!gLeanApplyOrder(table, p)) { gLeanForce(kind); return; }
+  }
+  gLeanSched(kind);
+}
+// 下次一定整批下载（走旧做法的防抖载入）
+function gLeanForce(kind) {
+  _leanAt[kind] = 0;
+  if(kind === 'items') _debouncedLoadItems(); else _debouncedLoadOrders();
+}
+// 自己刚写入资料：等 5 秒，没收到实时通知就整批下载，并在重新连线前都用旧做法
+function gLeanWatch(kind) {
+  const w = _leanWriteAt[kind];
+  if(!w || Date.now() - w > 10000 || _leanWatchFor[kind] === w) return;
+  _leanWatchFor[kind] = w;
+  setTimeout(() => {
+    if(_leanEvtAt[kind] >= w) return;
+    console.warn('[POS_LEAN] 写入后没收到实时通知，改回整批下载：' + kind);
+    _leanStats.watchdog++;
+    _leanBroken[kind] = true;
+    gLeanForce(kind);
+  }, LEAN_WATCH_MS);
+}
+// 这台设备自己刚改过的那几件商品／那一单：只下载这几笔（很小），画面马上是最新的，不用等实时通知
+async function gLeanFetchTouched() {
+  const t = _leanTouched; _leanTouched = { items: [], ops: [] };
+  if(!t.items.length && !t.ops.length) return;
+  _leanLoading.items++; _leanLoading.orders++; // 下载途中的实时变动先存着，下载完再套用
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000); // 最多等 8 秒，不要一直卡着
+  try {
+    const byTbl = {};
+    t.items.forEach(x => { (byTbl[x.tbl] = byTbl[x.tbl] || new Set()).add(x.id); });
+    const jobs = [];
+    for(const tbl in byTbl) jobs.push(sb.from(tbl).select('*').in('id', [...byTbl[tbl]]).abortSignal(ctl.signal).then(r => {
+      if(r.error) throw r.error;
+      (r.data || []).forEach(row => gLeanApplyItem(tbl, { eventType: 'UPDATE', new: row }));
+    }));
+    if(t.ops.length) for(const tbl of ['orders', 'g_orders']) jobs.push(sb.from(tbl).select('*').in('op_id', t.ops).abortSignal(ctl.signal).then(r => {
+      if(r.error) throw r.error;
+      (r.data || []).forEach(row => gLeanApplyOrder(tbl, { eventType: 'UPDATE', new: row }));
+    }));
+    await Promise.all(jobs);
+    _leanStats.targeted++;
+  } catch(e) {
+    // 连不上：下次改回整批下载，并把错误丢回去（跟旧做法一样，呼叫的地方会当成「没网」处理）
+    console.warn('[POS_LEAN] 下载刚改的资料失败，下次整批下载', e);
+    if(t.items.length) _leanAt.items = 0;
+    if(t.ops.length) _leanAt.orders = 0;
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    _leanLoading.items--; _leanLoading.orders--;
+    gLeanReplay('items'); gLeanReplay('orders');
+  }
+}
+// 结账前：只下载购物车里那几件商品的最新库存（旧做法是下载全部商品）。顺便当作连线测试，跟旧做法一样 5 秒抓不到就用本机库存。
+function gLeanTouchCart(cart) {
+  if(!POS_LEAN || !gLeanFresh('items')) return;
+  const add = (it) => { if(it && it.id != null) _leanTouched.items.push({ tbl: itemTable(it), id: String(it.id) }); };
+  for(const c of (cart || [])) {
+    const it = items.find(i => String(i.id) === String(c.item && c.item.id) && itemTable(i) === itemTable(c.item)) || c.item;
+    add(it);
+    const bc = it && it.bundle_components;
+    if(bc) for(const k of ['battery_id', 'cartridge_id']) if(bc[k]) add(items.find(i => String(i.id) === String(bc[k])));
+  }
+}
+// fetch 包装里呼叫：记下这台设备刚写了哪类资料、哪几件商品
+function gLeanNoteWrite(input, init, method) {
+  if(method === 'GET' || method === 'HEAD') return;
+  const url = String(typeof input === 'string' ? input : ((input && input.url) || ''));
+  if(url.indexOf('/rest/v1/') < 0) return;
+  const body = (init && typeof init.body === 'string') ? init.body : '';
+  const rpc = /\/rest\/v1\/rpc\/(pos_checkout|pos_stock_adjust|pos_transfer)\b/.exec(url);
+  if(rpc && /"p_op_id":null/.test(body)) return; // 测试用的空请求，什么都不写
+  const now = Date.now();
+  let b = null; try { b = body ? JSON.parse(body) : null; } catch(e) {}
+  const touch = (tbl, id) => { if((tbl === 'items' || tbl === 'g_items') && id != null && _leanTouched.items.length < 500) _leanTouched.items.push({ tbl, id: String(id) }); };
+  if(rpc && b) {
+    for(const k of ['p_stock', 'p_lines']) if(Array.isArray(b[k])) b[k].forEach(l => l && touch(l.tbl, l.id));
+    if(rpc[1] === 'pos_checkout' && b.p_op_id && _leanTouched.ops.length < 100) _leanTouched.ops.push(String(b.p_op_id));
+  }
+  const m = /\/rest\/v1\/(g_items|items)\?(?:.*&)?id=eq\.([^&]+)/.exec(url);
+  if(m && method === 'PATCH') touch(m[1], decodeURIComponent(m[2]));
+  if(rpc || /\/rest\/v1\/g?_?items(\?|$)/.test(url)) _leanWriteAt.items = now;
+  if((rpc && rpc[1] === 'pos_checkout') || /\/rest\/v1\/g?_?orders(\?|$)/.test(url)) _leanWriteAt.orders = now;
+}
+// 实时连线状态：断过线再连上 → 中间可能漏了变动 → 整批下载一次
+function gLeanStatus(status) {
+  if(!POS_LEAN) return;
+  if(status === 'SUBSCRIBED') {
+    const wasDown = _leanDownAt;
+    _leanLive = true; _leanDownAt = 0;
+    _leanBroken.items = false; _leanBroken.orders = false;
+    for(const kind of ['items', 'orders']) {
+      if(wasDown || (_leanAt[kind] && Date.now() - _leanAt[kind] > 15000)) { if(_leanAt[kind] || wasDown) gLeanForce(kind); }
+    }
+  } else {
+    if(_leanLive || !_leanDownAt) _leanDownAt = Date.now();
+    _leanLive = false;
+  }
+}
+function gLeanSetup() {
+  if(!POS_LEAN) return;
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState === 'hidden') { _leanHiddenAt = Date.now(); return; }
+    if(_leanHiddenAt && Date.now() - _leanHiddenAt > LEAN_HIDDEN_MS) {
+      for(const kind of ['items', 'orders']) if(_leanAt[kind]) gLeanForce(kind);
+    }
+    _leanHiddenAt = 0;
+  });
+  setInterval(() => {
+    if(document.visibilityState === 'hidden') return;
+    for(const kind of ['items', 'orders']) if(_leanAt[kind] && Date.now() - _leanAt[kind] > LEAN_MAX_AGE) gLeanForce(kind);
+  }, 5 * 60 * 1000);
+  console.log('[POS_LEAN] 省流量模式已开启');
+}
+// 在 console 打 gLeanStats() 可以看整批下载了几次、本机套用了几次
+function gLeanStats() { return JSON.parse(JSON.stringify(Object.assign({ on: POS_LEAN, live: _leanLive }, _leanStats))); }
+if(POS_LEAN) {
+  if(document.body) gLeanSetup();
+  else document.addEventListener('DOMContentLoaded', gLeanSetup);
+}
+if(_leanUrlMsg) setTimeout(() => { try { if(document.getElementById('pos-toast')) showPosToast(_leanUrlMsg); else alert(_leanUrlMsg); } catch(e) {} }, 2500);
+// POS_LEAN END
+// ═══════════════════════════════════════════════════════════════════
 
 function timeNow() { return new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}); }
 
