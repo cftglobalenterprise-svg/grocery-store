@@ -15487,7 +15487,7 @@ function invReviewHtml(supOpts) {
   const mv = invMoves(), pcs = mv.reduce((s2, m) => s2 + m.qty, 0);
   const nNew = INV.lines.filter(l => l.mode === 'new' && invNewReady(l)).length;
   const what = `${mv.length + nNew} 样货`;
-  const goTxt = INV.busy ? '⏳ 入库中…' : INV_DRY ? (todo ? `👀 试按确认（先记下做好的，还有 ${todo} 行）` : `👀 试按确认 · ${what}`) : todo ? `✅ 先入做好的 ${what}（还有 ${todo} 行之后做）` : `✅ 确认入库 · ${what}`;
+  const goTxt = INV.busy ? (INV.busyTxt || '⏳ 入库中…') : INV_DRY ? (todo ? `👀 试按确认（先记下做好的，还有 ${todo} 行）` : `👀 试按确认 · ${what}`) : todo ? `✅ 先入做好的 ${what}（还有 ${todo} 行之后做）` : `✅ 确认入库 · ${what}`;
   const goOff = INV.busy || (!INV_DRY && !mv.length && !nNew && !INV.lines.some(l => invIssue(l) === 'later'));
   return `
     <div style="padding:12px 14px;border-bottom:1px solid var(--border)">${head}</div>
@@ -15887,7 +15887,7 @@ async function invConfirm() {
   if(nLater) sum.push(`${nLater} 行等拆箱再分`);
   if(nTodo) sum.push(`${nTodo} 行还没处理，先不入，之后在这张发票里「继续处理」`);
   if(!confirm('确定要入库吗？\n\n' + sum.join('\n'))) return;
-  INV.busy = true; invRender();
+  INV.busy = true; INV.busyTxt = null; invRender();
   try {
     let inv;
     const recsNow = () => INV.lines.map(invLineRecord);
@@ -15898,9 +15898,8 @@ async function invConfirm() {
     } else {
       if(!INV.fileUrl) {
         setSync('busy', '上传 PDF…');
-        const url = await uploadReceiptFile(INV.file);
-        if(!url) { setSync('err', 'PDF 上传失败'); return; }
-        INV.fileUrl = url;
+        INV.pdfFail = null;
+        INV.fileUrl = await invUploadPdf(INV.file);
       }
       const recs = recsNow();
       const status = recs.some(r => r.status === 'later' || r.status === 'todo') ? 'partial' : 'done';
@@ -15928,9 +15927,9 @@ async function invConfirm() {
     setSync('ok', `已入库 ${allMoves.length} 样 → ${where} · ${timeNow()}`);
     guardToast(`✅ 已入库 ${allMoves.length} 样货，共 ${pcs} 个 → ${where}` + (data && data.already_done ? '（之前已经入好）' : '')
       + (madeNew ? `\n新建了 ${data.new_items.length} 样货` : '') + (prices.length ? `\n改了 ${prices.length} 样的价钱` : '')
-      + (nTodo || nLater ? `\n还有 ${nTodo + nLater} 行，在这张发票里「继续处理」` : '') + (INV.existingId ? '\n记在你之前加的那张发票上' : ''));
+      + (nTodo || nLater ? `\n还有 ${nTodo + nLater} 行，在这张发票里「继续处理」` : '') + (INV.existingId ? '\n记在你之前加的那张发票上' : '') + (INV.pdfFail ? '\n（PDF 文件这次没附上，入库照样完成了。）' : ''));
     invClearDraft();
-    INV.lines = []; INV.busy = false;
+    INV.lines = []; INV.busy = false; INV.busyTxt = null;
     invModalEl().style.display = 'none'; document.body.classList.remove('modal-open');
     if(madeNew) { try { await loadItems(); } catch(e) {} }
     try { const sp2 = document.getElementById('page-stock'); if(sp2 && sp2.classList.contains('active')) renderItems(); } catch(e) {}
@@ -15940,7 +15939,7 @@ async function invConfirm() {
     setSync('err', '结果未确认');
     alert('出错了，不确定有没有入库：' + gMsg(e) + '\n请再按一次确认，不会重复加。');
   } finally {
-    INV.busy = false;
+    INV.busy = false; INV.busyTxt = null;
     if(INV.lines.length) invRender();
   }
 }
@@ -15953,7 +15952,7 @@ async function invLearnOnly() {
   const aliases = invAliasRows(INV.lines).filter(a => !a.item_ref);
   const nDone = INV.lines.filter(l => invDone(l) && l.mode !== 'new' && !l.aliasHit).length;
   if(!aliases.length) { alert('还没有配好的行'); return; }
-  INV.busy = true; invRender();
+  INV.busy = true; INV.busyTxt = '⏳ 存配对中…'; invRender();
   try {
     setSync('busy', '存配对…');
     const { error } = await sb.rpc('pos_invoice_aliases', { p_aliases: aliases });
@@ -15964,12 +15963,12 @@ async function invLearnOnly() {
     setSync('ok', `已学 ${nDone} 行配对 · ${timeNow()}`);
     const left = INV.lines.filter(l => !invDone(l)).length;
     guardToast(`🗂 已学会 ${nDone} 行新的配对，库存和发票都没有动。` + (left ? `\n还有 ${left} 行没配，下次再打开同一张单会接着做。` : ''));
-    INV.lines = []; INV.busy = false;
+    INV.lines = []; INV.busy = false; INV.busyTxt = null;
     invModalEl().style.display = 'none'; document.body.classList.remove('modal-open');
   } catch(e) {
     console.error('[INV] learn', e); alert('出错了，没有确定存到：' + gMsg(e) + '\n请再按一次。');
   } finally {
-    INV.busy = false;
+    INV.busy = false; INV.busyTxt = null;
     if(INV.lines.length) invRender();
   }
 }
@@ -15998,12 +15997,11 @@ async function invSaveMatches() {
       if(same.some(x => x.stock_status)) { alert(`这张发票（${no}）已经存过了。\n请到供应商收据里打开这张发票，按「继续处理」接着配，不要重新上传。`); return; }
       if(same.length) INV.existingId = same[0].id;
     }
-    INV.busy = true; invRender();
+    INV.busy = true; INV.busyTxt = '⏳ 存配对中…'; invRender();
     if(!INV.fileUrl) {
       setSync('busy', '上传 PDF…');
-      const url = await uploadReceiptFile(INV.file);
-      if(!url) { setSync('err', 'PDF 上传失败'); INV.busy = false; invRender(); return; }
-      INV.fileUrl = url;
+      INV.pdfFail = null;
+      INV.fileUrl = await invUploadPdf(INV.file);
     }
     inv = INV.existingId
       ? { id: INV.existingId, stock_lines: recs(), stock_status: 'waiting', stock_location: h.loc, receipt_image_url: INV.fileUrl }
@@ -16011,7 +16009,7 @@ async function invSaveMatches() {
           category: 'purchase', payment_method: 'transfer', paid_cash: false, receipt_image_url: INV.fileUrl,
           stock_lines: recs(), stock_status: 'waiting', stock_location: h.loc };
   }
-  INV.busy = true; invRender();
+  INV.busy = true; INV.busyTxt = '⏳ 存配对中…'; invRender();
   try {
     setSync('busy', '存配对…');
     const { error } = await sb.rpc('pos_invoice_stockin', { p_op_id: gNewOpId(), p_invoice: inv, p_moves: [], p_aliases: aliases, p_allow_dup: false, p_new_items: [], p_prices: [] });
@@ -16020,15 +16018,15 @@ async function invSaveMatches() {
       alert('没有存到：' + gMsg(error) + (error.code ? '' : '\n网络不稳，请再按一次。')); setSync('err', '没有存到'); return;
     }
     setSync('ok', `已记下 ${nDone} 行配对 · ${timeNow()}`);
-    guardToast(`📝 已记下 ${nDone} 行配对，库存没有动。` + (nNew ? `\n新增货品的 ${nNew} 行要入库时才建，现在没存。` : '') + '\n货到了，到供应商收据打开这张发票，按「继续处理」再入库。');
+    guardToast(`📝 已记下 ${nDone} 行配对，库存没有动。` + (nNew ? `\n新增货品的 ${nNew} 行要入库时才建，现在没存。` : '') + '\n货到了，到供应商收据最上面「等货到」那里按「继续处理」再入库。' + (INV.pdfFail ? '\n（PDF 文件这次没附上，单子和配对照样存了。）' : ''));
     invClearDraft();
-    INV.lines = []; INV.busy = false;
+    INV.lines = []; INV.busy = false; INV.busyTxt = null;
     invModalEl().style.display = 'none'; document.body.classList.remove('modal-open');
     try { if(sp) closeInvoiceViewerModal(); _expandedSuppliers.add(INV.sup); await renderSuppliersPage(); } catch(e) {}
   } catch(e) {
     console.error('[INV] save matches', e); alert('出错了，没有确定存到：' + gMsg(e) + '\n请再按一次。');
   } finally {
-    INV.busy = false;
+    INV.busy = false; INV.busyTxt = null;
     if(INV.lines.length) invRender();
   }
 }
@@ -16111,6 +16109,18 @@ async function invOpenSplit(invoiceId) {
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
   invRender();
+}
+// PDF 存不上（资料库权限等）也不挡住：单子和配对照样存，只是没附 PDF
+async function invUploadPdf(file) {
+  if(!file) return null;
+  try {
+    const ext = (file.name.split('.').pop() || 'pdf').toLowerCase();
+    const path = `${Date.now()}_${Math.random().toString(36).slice(2,8)}.${ext}`;
+    const { error } = await sb.storage.from(SUPPLIER_RECEIPT_BUCKET).upload(path, file, { upsert: false, contentType: file.type || 'application/pdf' });
+    if(error) { console.warn('[INV] pdf upload', error); INV.pdfFail = error.message || '上传失败'; return null; }
+    const { data } = sb.storage.from(SUPPLIER_RECEIPT_BUCKET).getPublicUrl(path);
+    return (data && data.publicUrl) || null;
+  } catch(e) { console.warn('[INV] pdf upload', e); INV.pdfFail = gMsg(e); return null; }
 }
 // ── 供应商收据页最上面：等货到 / 还没入完的单，一按就继续处理 ──
 function invRenderPending() {
