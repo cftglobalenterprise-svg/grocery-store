@@ -15389,7 +15389,10 @@ function invReviewHtml(supOpts) {
       list += `<div style="margin:12px 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:150px"><div style="font-size:14px;font-weight:700">${g.t}（${idx.length}）</div>${g.d ? `<div style="font-size:11px;color:var(--text3)">${g.d}</div>` : ''}</div>${allOk}${allSkip}</div>
         <div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface)">${idx.map(i => invRowHtml(i, g.k)).join('')}</div>`;
     }
-    if(!list) list = `<div style="text-align:center;padding:30px 10px;font-size:15px;color:var(--green);font-weight:700">✅ 全部配好了，可以确认</div>`;
+    if(!list) list = `<div style="text-align:center;padding:24px 10px;font-size:15px;color:var(--green);font-weight:700">✅ 全部配好了，可以确认</div>`;
+    const done = INV.lines.map((l, i) => (l.touched && iss[i] === 'ok') ? i : -1).filter(i => i >= 0);
+    if(done.length) list += `<div style="margin:16px 0 6px"><div style="font-size:14px;font-weight:700">✏️ 你刚处理过的（${done.length}）</div><div style="font-size:11px;color:var(--text3)">已经算进「已配好」，点一下可以再改</div></div>
+        <div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface)">${done.slice().reverse().map(i => invRowHtml(i, 'ok')).join('')}</div>`;
   } else {
     list = `<div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface);margin-top:10px">${INV.lines.map((l, i) => invRowHtml(i, iss[i])).join('')}</div>`;
   }
@@ -15398,7 +15401,7 @@ function invReviewHtml(supOpts) {
   return `
     <div style="padding:12px 14px;border-bottom:1px solid var(--border)">${head}</div>
     <div id="inv-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px">
-      <div style="display:flex;gap:8px">${big('var(--surface2)', 'var(--text)', INV.lines.length, '行')}${big('var(--surface2)', 'var(--green)', nOk, '已配好')}${big('var(--surface2)', todo ? 'var(--amber)' : 'var(--green)', todo, '要你看')}</div>
+      <div style="display:flex;gap:8px">${big('var(--surface2)', 'var(--text)', INV.lines.length, '行')}<div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=false;invRender()">${big('var(--surface2)', 'var(--green)', nOk, '已配好 ▸')}</div><div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=true;invRender()">${big('var(--surface2)', todo ? 'var(--amber)' : 'var(--green)', todo, '要你看')}</div></div>
       ${nG && INV.onlyTodo ? `<button class="btn btn-block" style="margin-top:10px;font-size:14px;padding:10px;background:var(--amber);border-color:var(--amber);color:#fff;font-weight:700" onclick="invAllGuessOk()">🟡 猜的 ${nG} 行都对</button>` : ''}
       ${INV.aliasErr && INV_DRY ? `<div style="font-size:11px;color:var(--text3);margin-top:8px">测试版：配对还不会记住，正式上线后才会记住。</div>` : INV.aliasErr ? `<div style="font-size:11px;color:var(--amber);margin-top:8px">⚠ 读不到之前记住的配对，这次要自己配。</div>` : ''}
       ${list}
@@ -15434,6 +15437,7 @@ function invRowHtml(i, k) {
 // 点一行 → 弹窗改这一行
 function invOpenLine(i) {
   invCloseLine();
+  INV.lines[i].touched = true;
   const el = document.createElement('div');
   el.id = 'inv-line-pop';
   el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2250;display:flex;align-items:flex-end;justify-content:center';
@@ -15512,7 +15516,10 @@ function invLineHtml(l, i) {
         <span>= <b id="inv-tot-${i}" style="color:var(--green);font-size:14px">${total}</b> 个</span>
       </div>${invRatioNote(l)}`}
       ${match}
-      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${modeBtn('one', '一样货')}${modeBtn('mix', '几种口味')}${modeBtn('skip', '不入库')}</div>
+      <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:4px">这一行是：</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${modeBtn('one', '一样货（平常）')}${modeBtn('mix', '一行包几种口味')}${modeBtn('skip', '这行不入库')}</div>
+      </div>
     </div>`;
 }
 function invRatioNote(l) {
@@ -15561,8 +15568,8 @@ function invRefreshFoot() {
 }
 function invSearch(i, kind, v) { INV.lines[i].q = v; const r = document.getElementById('inv-res-' + i); if(r) r.innerHTML = invResultsHtml(i, kind, v); }
 function invTogglePick(i) { const l = INV.lines[i]; l.pick = !l.pick; l.q = ''; invRerenderLine(i); setTimeout(() => document.getElementById('inv-q-' + i)?.focus(), 30); }
-function invChoose(i, tbl, id) { const l = INV.lines[i]; l.item = { tbl, id: String(id) }; l.ok = true; l.conf = 'sure'; l.pick = false; l.q = ''; l.aliasHit = false; if(l.mode === 'skip') l.mode = 'one'; invAutoRatio(l, invFind(tbl, id)); if(INV.popLine === i) { invCloseLine(true); return; } invRerenderLine(i); invRenderStatsSoon(); }
-function invGuessOk(i) { INV.lines[i].ok = true; if(INV.popLine === i) { invCloseLine(true); return; } if(document.getElementById('inv-line-' + i)) { invRerenderLine(i); invRenderStatsSoon(); } else invCloseLine(true); }
+function invChoose(i, tbl, id) { const l = INV.lines[i]; l.item = { tbl, id: String(id) }; l.ok = true; l.conf = 'sure'; l.pick = false; l.q = ''; l.aliasHit = false; if(l.mode === 'skip') l.mode = 'one'; invAutoRatio(l, invFind(tbl, id)); invRerenderLine(i); invRenderStatsSoon(); }
+function invGuessOk(i) { INV.lines[i].ok = true; INV.lines[i].touched = true; if(INV.popLine === i) { invCloseLine(true); return; } if(document.getElementById('inv-line-' + i)) { invRerenderLine(i); invRenderStatsSoon(); } else invCloseLine(true); }
 function invAllGuessOk() { INV.lines.forEach(l => { if(l.mode === 'one' && l.item && l.conf === 'guess') l.ok = true; }); invRender(); }
 function invSetMode(i, m) {
   const l = INV.lines[i]; l.mode = m; l.q = ''; l.pick = false; l.skipBulk = false;
