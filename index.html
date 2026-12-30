@@ -1461,6 +1461,7 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
             <button class="btn btn-success" onclick="openSupplierAddModal()">+ 新增供应商</button>
           </div>
         </div>
+        <div id="inv-pending"></div>
         <div id="suppliers-total-summary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px"></div>
         <div id="suppliers-accordion"></div>
       </template>
@@ -16110,6 +16111,27 @@ async function invOpenSplit(invoiceId) {
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
   invRender();
+}
+// ── 供应商收据页最上面：等货到 / 还没入完的单，一按就继续处理 ──
+function invRenderPending() {
+  const el = document.getElementById('inv-pending'); if(!el) return;
+  const list = (_allInvoices || []).filter(i => i.stock_status === 'waiting' || i.stock_status === 'partial');
+  if(!list.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="card" style="padding:12px;margin-bottom:14px;border:2px solid var(--blue)">
+    <div style="font-size:15px;font-weight:800;margin-bottom:8px">📝 等货到 / 还没入完的单（${list.length} 张）</div>
+    ${list.map(inv => {
+      const sup = (_suppliers || []).find(s => s.id === inv.supplier_id);
+      const n = (inv.stock_lines || []).filter(r => r.status === 'later' || r.status === 'todo').length;
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--border)">
+        <div style="min-width:0;font-size:13px"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${gEsc(sup ? sup.name : '')} · ${gEsc(inv.invoice_number || '')}</div>
+        <div style="font-size:11px;color:var(--text3)">${gEsc(inv.invoice_date || '')}${invStockBadge(inv)}</div></div>
+        ${n ? `<button class="btn" style="flex-shrink:0;font-size:13px;font-weight:700;padding:8px 12px;background:var(--amber);border-color:var(--amber);color:#fff" onclick="invOpenSplit('${inv.id}')">继续处理（${n} 行）</button>` : ''}
+      </div>`; }).join('')}
+  </div>`;
+}
+if(typeof renderSuppliersFilteredView === 'function') {
+  const _invOrigFiltered = renderSuppliersFilteredView;
+  renderSuppliersFilteredView = function() { _invOrigFiltered.apply(this, arguments); try { invRenderPending(); } catch(e) { console.error(e); } };
 }
 if(typeof openInvoiceViewerModal === 'function') {
   const _invOrigViewer = openInvoiceViewerModal;
