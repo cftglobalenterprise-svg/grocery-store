@@ -15153,7 +15153,7 @@ function invMatch(l) {
     const it = invFind(al.item_tbl, al.item_id);
     if(it) { l.item = invRef(it); l.conf = 'sure'; return; }
   }
-  l.sugg = invSuggest(l.desc + ' ' + (l.extra || ''), 3);
+  l.sugg = invSuggest(l.desc + ' ' + (l.extra || ''), 5);
   const [a, b] = l.sugg;
   if(a && a.sc >= 0.55 && (!b || a.sc - b.sc >= 0.08)) { l.item = invRef(a.it); l.conf = 'guess'; invAutoRatio(l, a.it); }
 }
@@ -15662,14 +15662,22 @@ function invPickerHtml(i, kind) {
 }
 function invResultsHtml(i, kind, q) {
   q = String(q || '').trim(); if(!q) return '';
-  const ql = q.toLowerCase();
+  const l = INV.lines[i];
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const pool = invStockItems();
-  const sub = pool.filter(it => it.name.toLowerCase().includes(ql) || String(it.barcode || '') === q);
-  const fz = invSuggest(q, 8).map(x => x.it).filter(it => !sub.includes(it));
-  const list = [...sub, ...fz].slice(0, 8);
-  if(!list.length) return `<div style="font-size:12px;color:var(--text3);padding:6px">找不到。POS 里还没有这样货的话，要先在库存页加。</div>`;
+  // 每个字都要有，顺序不管（「quiid vanilla」「vanilla custard」都找得到）
+  const hit = pool.filter(it => { const n = it.name.toLowerCase(); return words.every(w => n.includes(w)) || String(it.barcode || '') === q; });
+  // 跟这一行货名（口味）越像的排越前面
+  const dt = invTok((l ? l.desc + ' ' + (l.extra || '') : ''));
+  hit.sort((a, b) => invScore(dt, b) - invScore(dt, a) || a.name.localeCompare(b.name));
+  const fz = hit.length < 5 ? invSuggest(q, 10).map(x => x.it).filter(it => !hit.includes(it)) : [];
+  const list = [...hit, ...fz].slice(0, 100);
+  if(!list.length) return `<div style="font-size:12px;color:var(--text3);padding:6px">找不到。POS 里还没有这样货的话，可以按下面「新增货品」。</div>`;
   const fn = kind === 'mix' ? 'invMixAdd' : 'invChoose';
-  return list.map(it => `<div onclick="${fn}(${i},'${itemTable(it)}','${gEsc(String(it.id))}')" style="padding:7px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px">${gEsc(it.name)} <span style="font-size:10px;color:var(--text3)">${invBizTag(it)} · 家 ${+it.home_qty || 0} · 店 ${+it.shop_qty || 0}</span></div>`).join('');
+  const more = hit.length > 100 ? `<div style="font-size:11px;color:var(--text3);padding:6px">还有 ${hit.length - 100} 样，多打几个字缩小</div>` : '';
+  return `<div style="font-size:11px;color:var(--text3);padding:4px 2px">找到 ${hit.length} 样${hit.length > 6 ? '，可以往下拉' : ''}</div>
+    <div style="max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid var(--border);border-radius:var(--radius-xs)">`
+    + list.map(it => `<div onclick="${fn}(${i},'${itemTable(it)}','${gEsc(String(it.id))}')" style="padding:10px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px">${gEsc(it.name)} <span style="font-size:10px;color:var(--text3)">${invBizTag(it)} · 家 ${+it.home_qty || 0} · 店 ${+it.shop_qty || 0}</span></div>`).join('') + more + '</div>';
 }
 function invRerenderLine(i) {
   const el = document.getElementById('inv-line-' + i);
