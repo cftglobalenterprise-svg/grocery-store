@@ -4949,7 +4949,33 @@ if(POS_LEAN) {
   if(document.body) gLeanSetup();
   else document.addEventListener('DOMContentLoaded', gLeanSetup);
 }
-if(_leanUrlMsg) setTimeout(() => { try { if(document.getElementById('pos-toast')) showPosToast(_leanUrlMsg); else alert(_leanUrlMsg); } catch(e) {} }, 2500);
+// 开关提示：等登入画面关掉、主画面出来以后才跳（之前在登入画面后面跳，被挡住看不到）
+function gLeanAnnounce() {
+  if(!_leanUrlMsg) return;
+  const t0 = Date.now();
+  const tick = () => {
+    const login = document.getElementById('login-screen'), app = document.getElementById('app');
+    const ready = app && app.style.display !== 'none' && (!login || login.style.display === 'none');
+    if(ready) { setTimeout(() => { try { showPosToast(_leanUrlMsg); } catch(e) {} }, 600); return; }
+    if(Date.now() - t0 < 30 * 60 * 1000) setTimeout(tick, 500);
+  };
+  tick();
+}
+// 顶上同步状态旁边一直显示「省流量」，手机也看得到（手机版会把同步文字藏起来，所以另外加一个小标签）
+function gLeanBadge() {
+  if(!POS_LEAN || document.getElementById('lean-badge')) return;
+  const dot = document.getElementById('sync-dot');
+  if(!dot || !dot.parentNode) return;
+  const b = document.createElement('span');
+  b.id = 'lean-badge';
+  b.textContent = '省流量';
+  b.title = '这台设备开着省流量模式（网址加 ?lean=0 可以关掉）';
+  b.style.cssText = 'font-size:10px;font-weight:700;line-height:1;padding:3px 6px;border-radius:8px;background:#e3f3e8;color:#1e6641;border:1px solid #9fd3b0;white-space:nowrap;flex:0 0 auto';
+  dot.parentNode.insertBefore(b, dot.nextSibling);
+}
+function gLeanUiSetup() { gLeanBadge(); gLeanAnnounce(); }
+if(document.body) gLeanUiSetup();
+else document.addEventListener('DOMContentLoaded', gLeanUiSetup);
 // POS_LEAN END
 // ═══════════════════════════════════════════════════════════════════
 
