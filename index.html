@@ -15534,7 +15534,7 @@ function invCloseLine(rerender) {
   INV.popLine = null;
   if(rerender) { const sc = document.getElementById('inv-list'); const top = sc ? sc.scrollTop : 0; invRender(); const sc2 = document.getElementById('inv-list'); if(sc2) sc2.scrollTop = top; }
 }
-function invGroupOk(k) { INV.lines.forEach(l => { if(invIssue(l) === k) l.ok = true; }); invRender(); }
+function invGroupOk(k) { INV.lines.forEach(l => { if(invIssue(l) === k) { l.ok = true; l.touched = true; } }); invRender(); }
 function invGroupSkip() { INV.lines.forEach(l => { if(invIssue(l) === 'bad') { l.mode = 'skip'; l.skipBulk = true; } }); invRender(); }
 function invOpenHead() {
   const h = INV.head;
@@ -15653,7 +15653,7 @@ function invSearch(i, kind, v) { INV.lines[i].q = v; const r = document.getEleme
 function invTogglePick(i) { const l = INV.lines[i]; l.pick = !l.pick; l.q = ''; invRerenderLine(i); setTimeout(() => document.getElementById('inv-q-' + i)?.focus(), 30); }
 function invChoose(i, tbl, id) { const l = INV.lines[i]; l.item = { tbl, id: String(id) }; l.ok = true; l.conf = 'sure'; l.pick = false; l.q = ''; l.aliasHit = false; if(l.mode === 'skip') l.mode = 'one'; invAutoRatio(l, invFind(tbl, id)); invRerenderLine(i); invRenderStatsSoon(); }
 function invGuessOk(i) { INV.lines[i].ok = true; INV.lines[i].touched = true; if(INV.popLine === i) { invCloseLine(true); return; } if(document.getElementById('inv-line-' + i)) { invRerenderLine(i); invRenderStatsSoon(); } else invCloseLine(true); }
-function invAllGuessOk() { INV.lines.forEach(l => { if(l.mode === 'one' && l.item && l.conf === 'guess') l.ok = true; }); invRender(); }
+function invAllGuessOk() { INV.lines.forEach(l => { if(invIssue(l) === 'guess') { l.ok = true; l.touched = true; } }); invRender(); }
 function invSetMode(i, m) {
   const l = INV.lines[i]; l.mode = m; l.q = ''; l.pick = false; l.skipBulk = false;
   if(m === 'mix' && !l.mix.length && l.item) l.mix = [{ ...l.item, n: 0 }];
