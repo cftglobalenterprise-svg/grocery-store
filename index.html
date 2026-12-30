@@ -15227,6 +15227,8 @@ function invModalEl() {
     el = document.createElement('div');
     el.id = 'inv-modal';
     el.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2200;align-items:center;justify-content:center';
+    el.addEventListener('dragover', e => e.preventDefault());
+    el.addEventListener('drop', e => { e.preventDefault(); if(!INV.lines.length && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) invPickFile({ files: [e.dataTransfer.files[0]], value: '' }); });
     el.innerHTML = '<div id="inv-box" style="background:var(--bg);border-radius:var(--radius);width:760px;max-width:100vw;height:94vh;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.25);overflow:hidden"></div>';
     document.body.appendChild(el);
   }
@@ -15238,6 +15240,20 @@ async function invOpen(supId) {
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
   invRender();
+}
+// 从文件夹把 PDF 拖进来
+function invDrag(e, on) {
+  e.preventDefault(); e.stopPropagation();
+  const z = document.getElementById('inv-drop'); if(!z) return;
+  if(on) { z.style.borderColor = 'var(--green)'; z.style.background = 'var(--surface2)'; z.firstChild.textContent = '📥 放开就读这张 PDF'; }
+  else { z.style.borderColor = ''; z.style.background = ''; z.firstChild.textContent = '📄 选发票 PDF'; }
+}
+function invDrop(e) {
+  e.preventDefault(); e.stopPropagation();
+  invDrag(e, false);
+  const files = e.dataTransfer && e.dataTransfer.files;
+  if(!files || !files.length) return;
+  invPickFile({ files: [files[0]], value: '' });
 }
 function invClose() {
   if(INV.busy) return;
@@ -15380,8 +15396,8 @@ function invRender(showRaw) {
       <div style="padding:16px">
         <div style="font-size:12px;color:var(--text3);margin-bottom:4px">供应商</div>
         <select onchange="invSetSup(this.value)" style="${INV_INP};width:100%;margin-bottom:12px">${supOpts}</select>
-        <label style="display:block;padding:22px 10px;border:2px dashed var(--border);border-radius:var(--radius-xs);text-align:center;cursor:pointer;font-size:14px;color:var(--text2)">
-          📄 选发票 PDF<input type="file" accept=".pdf,application/pdf" style="display:none" onchange="invPickFile(this)">
+        <label id="inv-drop" ondragenter="invDrag(event,true)" ondragover="invDrag(event,true)" ondragleave="invDrag(event,false)" ondrop="invDrop(event)" style="display:block;padding:28px 10px;border:2px dashed var(--border);border-radius:var(--radius-xs);text-align:center;cursor:pointer;font-size:14px;color:var(--text2)">
+          📄 选发票 PDF<div style="font-size:12px;color:var(--text3);margin-top:4px">点这里选，或者从文件夹把 PDF 拖进来</div><input type="file" accept=".pdf,application/pdf" style="display:none" onchange="invPickFile(this)">
         </label>
         <div id="inv-st" style="font-size:12px;color:var(--text2);margin-top:10px;min-height:18px"></div>
         <div style="font-size:11px;color:var(--text3);margin-top:14px;line-height:1.6">
