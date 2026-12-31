@@ -2035,6 +2035,17 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
 </div>
 
 <!-- CLOCK IN/OUT MODAL -->
+<div class="modal-overlay" id="bk-nag-modal" style="z-index:1260">
+  <div class="modal" style="max-width:360px;text-align:center">
+    <div style="font-size:40px;margin-bottom:4px">💾</div>
+    <div style="font-size:18px;font-weight:800;margin-bottom:6px">今天还没备份</div>
+    <div style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:14px">晚上 10 点了，关店前把今天的资料备份一份到电脑吧。</div>
+    <button class="btn btn-success btn-block" style="margin:0 0 8px;font-size:15px;padding:12px" onclick="bkNagGo()">💾 现在备份</button>
+    <button class="btn btn-block" style="margin:0 0 8px" onclick="bkNagClose('snooze')">30 分钟后再提醒</button>
+    <button class="btn btn-block" style="margin:0;color:var(--text3)" onclick="bkNagClose('off')">今天先不用</button>
+  </div>
+</div>
+
 <div class="modal-overlay" id="backup-modal" onclick="if(event.target===this)closeBackupModal()" style="z-index:1250">
   <div class="modal" style="max-width:420px">
     <h3>💾 备份全部资料到电脑</h3>
@@ -18719,6 +18730,39 @@ function bkBadge() {
 }
 setInterval(bkBadge, 10 * 60 * 1000);
 setTimeout(bkBadge, 3000);
+// ── 晚上 10 点提醒备份：总部登入、这台电脑今天还没备份 → 跳出窗口（POS 网页要开着才会跳）──
+const BK_NAG_KEY = 'pos_backup_nag_v1';   // { day, snoozeUntil }
+const BK_NAG_HOUR = 22;
+function bkNagState() { try { return JSON.parse(localStorage.getItem(BK_NAG_KEY) || '{}') || {}; } catch(e) { return {}; } }
+function bkNagSave(o) { try { localStorage.setItem(BK_NAG_KEY, JSON.stringify(o)); } catch(e) {} }
+function bkNagCheck() {
+  const btn = document.getElementById('navbtn-backup');
+  if(!btn || btn.style.display === 'none') return;          // 只有总部会跳
+  if(_bkRunning || bkDoneToday()) return;
+  const now = new Date();
+  if(now.getHours() < BK_NAG_HOUR) return;
+  const st = bkNagState(), today = now.toDateString();
+  if(st.day === today && st.off) return;                    // 今天按了「今天不用」
+  if(st.day === today && st.snoozeUntil && Date.now() < st.snoozeUntil) return;
+  const m = document.getElementById('bk-nag-modal');
+  if(!m || m.classList.contains('open')) return;
+  if(document.getElementById('backup-modal').classList.contains('open')) return;
+  m.classList.add('open');
+}
+function bkNagClose(kind) {
+  const today = new Date().toDateString();
+  if(kind === 'off') bkNagSave({ day: today, off: true });
+  else if(kind === 'snooze') bkNagSave({ day: today, snoozeUntil: Date.now() + 30 * 60 * 1000 });
+  document.getElementById('bk-nag-modal').classList.remove('open');
+}
+function bkNagGo() {
+  document.getElementById('bk-nag-modal').classList.remove('open');
+  openBackupModal();
+  bkRun();   // 这一下是按钮按下去的，浏览器才允许写进选好的文件夹
+}
+setInterval(bkNagCheck, 60 * 1000);
+setTimeout(bkNagCheck, 5000);
+
 
 </script>
 </body>
