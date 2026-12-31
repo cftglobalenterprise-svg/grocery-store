@@ -15285,7 +15285,7 @@ async function invMigrateTest() {
 }
 async function invOpen(supId) {
   try { await invMigrateTest(); } catch(e) {}
-  Object.assign(INV, { oldMode: false, oldAuto: false, draftNote: '', headName: '', supFromAlias: false, sup: supId || '', file: null, fileUrl: null, head: {}, lines: [], aliases: {}, opId: null, busy: false, onlyTodo: true, split: null, rawRows: [], existingId: null });
+  Object.assign(INV, { oldMode: false, oldAuto: false, draftNote: '', headName: '', supFromAlias: false, sup: supId || '', file: null, fileUrl: null, head: {}, lines: [], aliases: {}, opId: null, busy: false, onlyTodo: true, rowOk: false, rowQ: '', split: null, rawRows: [], existingId: null });
   if(!_suppliers || !_suppliers.length) { try { await loadSuppliersWithTotals(); } catch(e) {} }
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
@@ -15511,7 +15511,14 @@ function invReviewHtml(supOpts) {
     if(done.length) list += `<div style="margin:16px 0 6px"><div style="font-size:14px;font-weight:700">✏️ 你刚处理过的（${done.length}）</div><div style="font-size:11px;color:var(--text3)">已经算进「已配好」，点一下可以再改</div></div>
         <div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface)">${done.slice().reverse().map(i => invRowHtml(i, 'ok')).join('')}</div>`;
   } else {
-    list = `<div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface);margin-top:10px">${INV.lines.map((l, i) => invRowHtml(i, iss[i])).join('')}</div>`;
+    const nOkRows = INV.lines.filter((l, i) => iss[i] === 'ok').length;
+    list = `<div style="display:flex;gap:6px;margin-top:10px">
+        <button class="btn" style="flex:1;font-size:13px;padding:9px;font-weight:700;${INV.rowOk ? 'background:var(--green);border-color:var(--green);color:#fff' : ''}" onclick="INV.rowOk=true;invRowFilter(INV.rowQ);invRender()">🟢 只看已配好（${nOkRows}）</button>
+        <button class="btn" style="flex:1;font-size:13px;padding:9px;font-weight:700;${!INV.rowOk ? 'background:var(--text);border-color:var(--text);color:var(--bg)' : ''}" onclick="INV.rowOk=false;invRowFilter(INV.rowQ);invRender()">全部 ${INV.lines.length} 行</button></div>
+      ${INV.rowOk ? '<div style="font-size:12px;color:var(--text3);margin-top:6px">配错了？点那一行，重新选货就会改掉，下次也用新的。</div>' : ''}
+      <input id="inv-rowq" type="search" placeholder="🔍 找一行：打 PDF 上的字或配到的货名" value="${gEsc(INV.rowQ || '')}" oninput="invRowFilter(this.value)" style="width:100%;box-sizing:border-box;margin-top:10px;padding:11px 12px;font-size:16px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--bg);color:var(--text)">
+      <div id="inv-rowq-none" style="display:none;text-align:center;padding:16px;font-size:13px;color:var(--text3)">没有找到这一行</div>
+      <div id="inv-allrows" style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface);margin-top:8px">${INV.lines.map((l, i) => invRowHtml(i, iss[i])).join('')}</div>`;
   }
   const mv = invMoves(), pcs = mv.reduce((s2, m) => s2 + m.qty, 0);
   const nNew = INV.lines.filter(l => l.mode === 'new' && invNewReady(l)).length;
@@ -15521,14 +15528,14 @@ function invReviewHtml(supOpts) {
   return `
     <div style="padding:12px 14px;border-bottom:1px solid var(--border)">${head}</div>
     <div id="inv-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px">
-      <div style="display:flex;gap:8px">${big('var(--surface2)', 'var(--text)', INV.lines.length, '行')}<div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=false;invRender()">${big('var(--surface2)', 'var(--green)', nOk, '已配好 ▸')}</div><div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=true;invRender()">${big('var(--surface2)', todo ? 'var(--amber)' : 'var(--green)', todo, '要你看')}</div></div>
+      <div style="display:flex;gap:8px">${big('var(--surface2)', 'var(--text)', INV.lines.length, '行')}<div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=false;INV.rowOk=true;INV.rowQ='';invRender()">${big('var(--surface2)', 'var(--green)', nOk, '已配好 ▸')}</div><div style="flex:1;display:flex;cursor:pointer" onclick="INV.onlyTodo=true;invRender()">${big('var(--surface2)', todo ? 'var(--amber)' : 'var(--green)', todo, '要你看')}</div></div>
       ${INV.draftNote ? `<div style="font-size:12px;color:var(--blue);margin-top:8px">💾 ${gEsc(INV.draftNote)} <a href="#" onclick="invRestart();return false" style="color:var(--text3);margin-left:6px">重新开始</a></div>` : `<div style="font-size:11px;color:var(--text3);margin-top:8px">💾 边做边存在这台设备，关掉或停电，重开同一张单会接着做</div>`}
       ${(() => { const n = INV.lines.filter(l => invCostDiff(l) && invIssue(l) === 'ok' && !l.costUpd).length; return n ? `<button class="btn btn-block" style="margin-top:8px;font-size:13px;padding:9px;border-color:var(--blue);color:var(--blue);font-weight:700" onclick="invAllCostUpd()">💲 配好的货里有 ${n} 样成本价不一样，全部更新成本</button>` : ''; })()}
       ${nG && INV.onlyTodo ? `<button class="btn btn-block" style="margin-top:10px;font-size:14px;padding:10px;background:var(--amber);border-color:var(--amber);color:#fff;font-weight:700" onclick="invAllGuessOk()">🟡 猜的 ${nG} 行都对</button>` : ''}
       ${INV.aliasErr && INV_DRY ? `<div style="font-size:11px;color:var(--text3);margin-top:8px">测试版：配对还不会记住，正式上线后才会记住。</div>` : INV.aliasErr ? `<div style="font-size:11px;color:var(--amber);margin-top:8px">⚠ 读不到之前记住的配对，这次要自己配。</div>` : ''}
       ${list}
       <div style="display:flex;gap:14px;justify-content:center;margin:16px 0 4px;font-size:12px">
-        <a href="#" onclick="INV.onlyTodo=!INV.onlyTodo;invRender();return false" style="color:var(--blue)">${INV.onlyTodo ? `看全部 ${INV.lines.length} 行` : '只看要我看的'}</a>
+        <a href="#" onclick="INV.onlyTodo=!INV.onlyTodo;INV.rowOk=false;invRender();return false" style="color:var(--blue)">${INV.onlyTodo ? `看全部 ${INV.lines.length} 行` : '只看要我看的'}</a>
         ${INV.rawRows.length ? `<a href="#" onclick="invShowRaw();return false" style="color:var(--text3)">读到的字</a>` : ''}
       </div>
     </div>
@@ -15537,6 +15544,19 @@ function invReviewHtml(supOpts) {
       <button class="btn" style="padding:12px 16px" onclick="invClose()">取消</button>
       ${INV.oldMode && !INV_DRY ? `<button class="btn btn-block" style="flex:1;margin:0;padding:13px;font-size:15px;font-weight:700;background:var(--blue);border-color:var(--blue);color:#fff" ${INV.busy ? 'disabled' : ''} onclick="invLearnOnly()">🗂 只学配对（旧单，不入库）</button>` : `<button id="inv-go" class="btn btn-block" style="flex:1;margin:0;padding:13px;font-size:15px;font-weight:700;background:${goOff ? 'var(--surface2)' : 'var(--green)'};border-color:${goOff ? 'var(--border)' : 'var(--green)'};color:${goOff ? 'var(--text3)' : '#fff'}" ${goOff ? 'disabled' : ''} onclick="invConfirm()">${goTxt}</button>`}
     </div>`;
+}
+if(typeof invRender === 'function') {
+  const _invRender0 = invRender;
+  invRender = function(a) { _invRender0(a); try { if((INV.rowQ || INV.rowOk) && !INV.onlyTodo) invRowFilter(INV.rowQ); } catch(e) {} };
+}
+// 看全部行时：按 PDF 字或配到的货名找一行（不重画画面，打字不会跳）
+function invRowFilter(q) {
+  INV.rowQ = q;
+  const ws = invNorm(q || '').split(' ').filter(Boolean);
+  const box = document.getElementById('inv-allrows'); if(!box) return;
+  let n = 0;
+  box.querySelectorAll('.inv-row').forEach(r => { const t = r.getAttribute('data-q') || ''; const show = ws.every(w => t.includes(w)) && (!INV.rowOk || r.getAttribute('data-k') === 'ok'); r.style.display = show ? '' : 'none'; if(show) n++; });
+  const none = document.getElementById('inv-rowq-none'); if(none) none.style.display = n ? 'none' : '';
 }
 function invRowHtml(i, k) {
   const l = INV.lines[i];
@@ -15552,7 +15572,7 @@ function invRowHtml(i, k) {
   const why = (k === 'pack' ? `<div style="font-size:11px;color:var(--amber)">${gEsc(invPackDoubt(l))}</div>` : '')
     + (cd ? `<div style="font-size:11px;color:var(--blue)">💲 成本 ${lFmt(cd.oc)} → ${lFmt(cd.nc)}${l.costUpd ? '（会更新）' : ''}${l.newSell !== '' && l.newSell != null && +l.newSell > 0 ? ` · 卖价改成 ${lFmt(l.newSell)}` : ''}</div>` : '');
   const tick = (k === 'guess' || k === 'pack' || k === 'noprice') ? `<button onclick="event.stopPropagation();invGuessOk(${i})" style="flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--green);background:var(--bg);color:var(--green);font-size:20px;cursor:pointer">✓</button>` : '';
-  return `<div onclick="invOpenLine(${i})" style="display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid var(--border);cursor:pointer">
+  return `<div class="inv-row" data-k="${k}" data-q="${gEsc(invNorm((l.desc || '') + ' ' + (l.extra || '') + ' ' + (l.code || '') + ' ' + (it ? it.name : '')))}" onclick="invOpenLine(${i})" style="display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid var(--border);cursor:pointer">
     <span style="flex:none">${dot}</span>
     <div style="flex:1;min-width:0">
       <div style="font-size:11px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gEsc(l.desc)}${l.extra ? ' ' + gEsc(l.extra) : ''}</div>
@@ -16120,7 +16140,7 @@ async function invOpenSplit(invoiceId) {
   const inv = (_allInvoices || []).find(i => i.id === invoiceId);
   if(!inv) return;
   const sup = (_suppliers || []).find(s => s.id === inv.supplier_id);
-  Object.assign(INV, { draftNote: '', headName: '', supFromAlias: false, sup: inv.supplier_id, file: null, fileUrl: inv.receipt_image_url, aliases: {}, opId: null, busy: false, onlyTodo: true, rawRows: [], existingId: null,
+  Object.assign(INV, { draftNote: '', headName: '', supFromAlias: false, sup: inv.supplier_id, file: null, fileUrl: inv.receipt_image_url, aliases: {}, opId: null, busy: false, onlyTodo: true, rowOk: false, rowQ: '', rawRows: [], existingId: null,
     split: { inv, title: (sup ? sup.name + ' ' : '') + (inv.invoice_number || inv.invoice_date) },
     head: { no: inv.invoice_number || '', date: inv.invoice_date, total: null, sum: 0, loc: inv.stock_location || 'home' } });
   await invLoadAliases(inv.supplier_id);
