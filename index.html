@@ -800,6 +800,9 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
       <button class="nav-btn" id="navbtn-suppliers" onclick="posSwitchTab('suppliers')" style="display:none">
         <span class="nav-icon">📦</span> 供应商收据
       </button>
+      <button class="nav-btn" id="navbtn-backup" onclick="openBackupModal()" style="display:none">
+        <span class="nav-icon">💾</span> 备份资料<span id="bk-dot" title="今天还没备份" style="display:none;width:8px;height:8px;border-radius:50%;background:#ef4444;margin-left:6px;vertical-align:middle"></span>
+      </button>
       <div class="nav-divider" id="nav-divider-clock" style="display:none"></div>
       <button class="nav-btn" id="navbtn-clock" onclick="openClockModal()" style="display:none">
         <span class="nav-icon">⏱</span> 打卡
@@ -2032,6 +2035,21 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
 </div>
 
 <!-- CLOCK IN/OUT MODAL -->
+<div class="modal-overlay" id="backup-modal" onclick="if(event.target===this)closeBackupModal()" style="z-index:1250">
+  <div class="modal" style="max-width:420px">
+    <h3>💾 备份全部资料到电脑</h3>
+    <div style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:10px">每天关店前按一下，资料库里的全部资料会存成一个有日期的档案在这台电脑。只读资料，不会改动资料库。</div>
+    <div id="bk-last" style="font-size:13px;line-height:1.6;background:var(--bg2,#f5f5f4);border-radius:8px;padding:8px 10px;margin-bottom:10px"></div>
+    <div id="bk-dir" style="font-size:13px;line-height:1.6;margin-bottom:12px"></div>
+    <button class="btn btn-success btn-block" id="bk-run" style="margin:0 0 8px;font-size:15px;padding:12px" onclick="bkRun()">💾 开始备份</button>
+    <div id="bk-msg" style="font-size:13px;line-height:1.6;min-height:20px;word-break:break-all"></div>
+    <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">收据照片只记下档名，照片本身还在 Supabase。旧的备份档案不会自动删掉，太多的话自己删旧的就好。</div>
+    <div class="modal-footer">
+      <button class="btn btn-block" style="margin:0" onclick="closeBackupModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="clock-modal" style="display:none;z-index:1300" onclick="if(event.target===this&&!_clockRequired)closeClockModal()">
   <div class="modal" style="max-width:360px;text-align:center">
     <div id="clock-ph-banner" style="display:none;background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:13px;color:#92400e;font-weight:600"></div>
@@ -11359,7 +11377,7 @@ function applyRolePermissions(role) {
   } else {
     // 总部: 全部功能 + 总部报表
     ['navbtn-instore','navbtn-stock','navbtn-orders','navbtn-debtors',
-     'navbtn-hq','navbtn-payroll','navbtn-lhdn','navbtn-assets','navbtn-owner','navbtn-aiboard','navbtn-cropper','navbtn-suppliers'].forEach(id => {
+     'navbtn-hq','navbtn-payroll','navbtn-lhdn','navbtn-assets','navbtn-owner','navbtn-aiboard','navbtn-cropper','navbtn-suppliers','navbtn-backup'].forEach(id => {
       const el = document.getElementById(id);
       if(el) el.style.display = (id === 'navbtn-lhdn' && !SHOW_LHDN_NAV) ? 'none' : '';
     });
@@ -18424,6 +18442,283 @@ async function saveBudgetPercentages() {
   await renderBudgetTab();
   showPosToast('✅ 比例已更新');
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// 每日备份到电脑（总部用）
+//  · 按一下「开始备份」：把资料库每个表的全部资料读出来，存成一个有日期的 .json 档案。
+//  · 第一次在电脑选一个文件夹（建议在桌面开一个「POS备份」文件夹），以后都直接存进去。
+//    不支持选文件夹的浏览器（或没选）→ 改成普通下载，存在「下载」(Downloads) 文件夹。
+//  · 只读资料，不改资料库任何东西。收据照片只记档名，不下载照片（省流量）。
+//  · 档案里每个表的每一笔资料都原样保存，资料库出事时可以照着放回去。
+// ═══════════════════════════════════════════════════════════════════
+const BK_KNOWN_TABLES = ['items','g_items','orders','g_orders','debtors','g_debtors','customers','customer_points_ledger',
+  'bundle_rules','suppliers','supplier_invoices','supplier_invoice_items','supplier_payables','supplier_payments',
+  'daily_ledger','restock_pick_draft','restock_pick_history','lhdn_assets','lhdn_meta','payroll_employees',
+  'payroll_attendance','payroll_ot_logs','attendance_logs','public_holidays','calendar_events','receipt_counters',
+  'pnl_expenses','personal_ledger','owner_balance_log','budget_categories','budget_allocations','pos_ops'];
+const BK_BUCKETS = ['supplier-receipts'];
+const BK_LAST_KEY = 'pos_backup_last_v1';
+const BK_PAGE = 1000;
+let _bkRunning = false;
+let _bkDirHandle = null;
+
+// ── 记住选好的文件夹（存在这台电脑的浏览器里）──
+function bkIdb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('pos_backup', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function bkKv(key, val) {
+  try {
+    const db = await bkIdb();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction('kv', val === undefined ? 'readonly' : 'readwrite');
+      const st = tx.objectStore('kv');
+      const r = val === undefined ? st.get(key) : (val === null ? st.delete(key) : st.put(val, key));
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  } catch(e) { return undefined; }
+}
+function bkCanPickFolder() { return typeof window.showDirectoryPicker === 'function'; }
+async function bkLoadDir() {
+  if(_bkDirHandle || !bkCanPickFolder()) return _bkDirHandle;
+  const h = await bkKv('dir');
+  if(h && h.kind === 'directory') _bkDirHandle = h;
+  return _bkDirHandle;
+}
+async function bkPickFolder() {
+  if(!bkCanPickFolder()) { alert('这个浏览器不能选文件夹，备份会存在「下载」文件夹。用电脑的 Chrome 或 Edge 就可以选。'); return; }
+  try {
+    const h = await window.showDirectoryPicker({ id: 'pos-backup', mode: 'readwrite', startIn: 'desktop' });
+    _bkDirHandle = h;
+    await bkKv('dir', h);
+  } catch(e) {
+    if(e && e.name === 'AbortError') return; // 自己按了取消
+    alert('这个文件夹不能用（' + (e && e.message || e) + '）。\n请在桌面新建一个文件夹（例如「POS备份」），再选那个文件夹。');
+  }
+  bkRender();
+}
+async function bkForgetFolder() { _bkDirHandle = null; await bkKv('dir', null); bkRender(); }
+// 要在按钮刚按下时问（浏览器只在那一下允许弹出权限窗口）
+async function bkEnsurePermission(h) {
+  if(!h || typeof h.queryPermission !== 'function') return false;
+  try {
+    const o = { mode: 'readwrite' };
+    if(await h.queryPermission(o) === 'granted') return true;
+    return (await h.requestPermission(o)) === 'granted';
+  } catch(e) { return false; }
+}
+
+// ── 读资料 ──
+async function bkTableList() {
+  const names = new Set(BK_KNOWN_TABLES), pk = {}, spec = new Set();
+  try {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/', { headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, Accept: 'application/openapi+json' } });
+    if(r.ok) {
+      const doc = await r.json();
+      for(const [t, def] of Object.entries((doc && doc.definitions) || {})) {
+        names.add(t); spec.add(t);
+        for(const [col, p] of Object.entries((def && def.properties) || {}))
+          if(p && typeof p.description === 'string' && p.description.indexOf('<pk/>') >= 0) { (pk[t] = pk[t] || []).push(col); }
+      }
+    }
+  } catch(e) { /* 拿不到清单就用已知的表 */ }
+  return { names: [...names].sort(), pk, spec };
+}
+async function bkRetry(fn, tries) {
+  let last;
+  for(let i = 0; i < (tries || 3); i++) {
+    try { const r = await fn(); if(r && r.error) throw r.error; return r; }
+    catch(e) {
+      last = e;
+      const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || e);
+      if(/does not exist|Could not find the table|permission denied|PGRST205|PGRST106|42P01|42501|42703/i.test(m)) break; // 不会因为重试变好
+      await new Promise(r => setTimeout(r, 1500 * (i + 1)));
+    }
+  }
+  throw last;
+}
+async function bkFetchTable(t, pkCols, onPage) {
+  // 没有主键资料时先试用 id 排序（分页才不会漏或重复），这个表没有 id 栏再不排序
+  if(!(pkCols && pkCols.length)) {
+    try { return await bkFetchTableBy(t, ['id'], onPage); }
+    catch(e) { if(!/42703|column .*id.* does not exist/i.test(String((e && ((e.code || '') + ' ' + (e.message || ''))) || e))) throw e; }
+    return await bkFetchTableBy(t, null, onPage);
+  }
+  return await bkFetchTableBy(t, pkCols, onPage);
+}
+async function bkFetchTableBy(t, order, onPage) {
+  let all = [], total = null;
+  for(let from = 0; ; ) {
+    const res = await bkRetry(async () => {
+      let q = sb.from(t).select('*', from === 0 ? { count: 'exact' } : undefined);
+      if(order) for(const c of order) q = q.order(c, { ascending: true });
+      return q.range(from, from + BK_PAGE - 1);
+    });
+    if(from === 0 && typeof res.count === 'number') total = res.count;
+    const rows = res.data || [];
+    all = all.concat(rows);
+    from += rows.length; // 照实际拿到的笔数往下读（伺服器每页上限可能比 1000 小）
+    if(onPage) onPage(all.length, total);
+    if(!rows.length) break;
+    if(total !== null ? all.length >= total : rows.length < BK_PAGE) break;
+  }
+  return { rows: all, count: total };
+}
+async function bkListBucket(bucket) {
+  const out = [];
+  async function walk(prefix, depth) {
+    for(let off = 0; ; off += 1000) {
+      const { data, error } = await sb.storage.from(bucket).list(prefix, { limit: 1000, offset: off });
+      if(error) throw error;
+      for(const f of (data || [])) {
+        const p = prefix ? prefix + '/' + f.name : f.name;
+        if(!f.id && depth < 4) await walk(p, depth + 1); // 没有 id = 文件夹
+        else out.push({ path: p, size: f.metadata && f.metadata.size, updated_at: f.updated_at });
+      }
+      if(!data || data.length < 1000) break;
+    }
+  }
+  await walk('', 0);
+  return out;
+}
+
+function bkStamp(d) {
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+}
+function bkSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+function bkLast() { try { return JSON.parse(localStorage.getItem(BK_LAST_KEY) || 'null'); } catch(e) { return null; } }
+function bkDoneToday() {
+  const l = bkLast(); if(!l || !l.at) return false;
+  return new Date(l.at).toDateString() === new Date().toDateString();
+}
+function bkDownload(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+async function bkRun() {
+  if(_bkRunning) return;
+  if(navigator.onLine === false) { bkMsg('现在没网，连上网络再备份。', 'err'); return; }
+  _bkRunning = true;
+  const btn = document.getElementById('bk-run');
+  if(btn) { btn.disabled = true; btn.textContent = '备份中…请不要关掉这个页面'; }
+  try {
+    // 1) 先确认能写进选好的文件夹（必须在按下按钮那一刻问）
+    let dir = await bkLoadDir();
+    if(dir && !(await bkEnsurePermission(dir))) {
+      bkMsg('浏览器没有允许存进「' + gEsc(dir.name) + '」文件夹，这次会存在「下载」文件夹。', 'warn');
+      dir = null;
+    }
+    // 2) 读全部资料
+    const startedAt = new Date();
+    const { names, pk, spec } = await bkTableList();
+    const tables = {}, failed = [], skipped = [];
+    let rowsTotal = 0;
+    for(let i = 0; i < names.length; i++) {
+      const t = names[i];
+      bkMsg('正在读第 ' + (i + 1) + ' / ' + names.length + ' 个表：' + gEsc(t) + ' …');
+      try {
+        const r = await bkFetchTable(t, pk[t], (n, tot) => bkMsg('正在读第 ' + (i + 1) + ' / ' + names.length + ' 个表：' + gEsc(t) + '（' + n + (tot !== null ? ' / ' + tot : '') + ' 笔）'));
+        if(r.count !== null && r.rows.length < r.count) throw new Error('只读到 ' + r.rows.length + ' / ' + r.count + ' 笔');
+        tables[t] = { count: r.rows.length, primary_key: pk[t] || null, rows: r.rows };
+        rowsTotal += r.rows.length;
+      } catch(e) {
+        const m = String((e && ((e.code ? e.code + ' ' : '') + (e.message || ''))) || e);
+        // 表不存在或没开放给 POS 读：记下来就好，不算失败
+        if(/does not exist|PGRST205|42P01|Could not find the table|permission denied|42501/i.test(m) && !spec.has(t)) skipped.push({ table: t, reason: m });
+        else failed.push({ table: t, error: m });
+      }
+    }
+    const storage = {};
+    for(const b of BK_BUCKETS) {
+      bkMsg('正在记录收据照片的档名…');
+      try { storage[b] = { files: await bkListBucket(b) }; } catch(e) { storage[b] = { error: String((e && e.message) || e) }; }
+    }
+    // 3) 存档
+    const backup = {
+      format: 'cft-pos-backup', version: 1,
+      created_at: startedAt.toISOString(), finished_at: new Date().toISOString(),
+      supabase_project: SUPABASE_URL.replace(/^https:\/\//, '').split('.')[0],
+      note: '每个表的全部资料（rows）原样保存。收据照片只记档名（storage），照片本身还在 Supabase。',
+      summary: { tables: Object.keys(tables).length, rows: rowsTotal, failed: failed.length },
+      failed, skipped, storage, tables
+    };
+    const name = 'POS备份_' + bkStamp(startedAt) + '.json';
+    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+    let where = '';
+    if(dir) {
+      try {
+        const fh = await dir.getFileHandle(name, { create: true });
+        const w = await fh.createWritable();
+        await w.write(blob); await w.close();
+        where = '「' + dir.name + '」文件夹';
+      } catch(e) {
+        console.warn('[备份] 写进文件夹失败，改成下载', e);
+        bkDownload(blob, name); where = '「下载」文件夹（存进选好的文件夹失败）';
+      }
+    } else { bkDownload(blob, name); where = '「下载」(Downloads) 文件夹'; }
+    const last = { at: startedAt.toISOString(), name, where, size: blob.size, tables: Object.keys(tables).length, rows: rowsTotal, failed: failed.map(f => f.table) };
+    try { localStorage.setItem(BK_LAST_KEY, JSON.stringify(last)); } catch(e) {}
+    bkBadge();
+    if(failed.length) bkMsg('⚠️ 存好了，但有 ' + failed.length + ' 个表没读到：' + gEsc(failed.map(f => f.table).join('、')) + '。等一下再按一次「开始备份」。', 'warn');
+    else bkMsg('✅ 备份好了：' + Object.keys(tables).length + ' 个表，共 ' + rowsTotal + ' 笔资料，' + bkSize(blob.size) + '。<br>存在 ' + gEsc(where) + '，档名 ' + gEsc(name), 'ok');
+    bkRender(true);
+  } catch(e) {
+    console.error('[备份] 失败', e);
+    bkMsg('❌ 备份没有完成：' + gEsc((e && e.message) || e) + '。资料库没有被改动，等一下再试。', 'err');
+  } finally {
+    _bkRunning = false;
+    if(btn) { btn.disabled = false; btn.textContent = '💾 开始备份'; }
+  }
+}
+
+// ── 画面 ──
+function bkMsg(html, kind) {
+  const el = document.getElementById('bk-msg'); if(!el) return;
+  const c = { ok: '#166534', warn: '#92400e', err: '#b91c1c' }[kind] || 'var(--text2)';
+  el.style.color = c; el.innerHTML = html;
+}
+async function bkRender(keepMsg) {
+  const l = bkLast();
+  const lastEl = document.getElementById('bk-last');
+  if(lastEl) lastEl.innerHTML = l
+    ? '上次备份：<b>' + gEsc(new Date(l.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + '</b>（' + gEsc(l.tables) + ' 个表，' + gEsc(l.rows) + ' 笔，' + bkSize(l.size || 0) + '）<br><span style="color:var(--text3)">存在 ' + gEsc(l.where || '') + '</span>'
+    : '这台电脑还没有备份过。';
+  const dirEl = document.getElementById('bk-dir');
+  if(dirEl) {
+    if(!bkCanPickFolder()) dirEl.innerHTML = '这个浏览器会把备份存在「下载」(Downloads) 文件夹。';
+    else {
+      const d = await bkLoadDir();
+      dirEl.innerHTML = d
+        ? '存到：<b>📁 ' + gEsc(d.name) + '</b> &nbsp;<a href="#" onclick="bkPickFolder();return false">换文件夹</a> · <a href="#" onclick="bkForgetFolder();return false">改回下载</a>'
+        : '还没选文件夹，现在会存在「下载」文件夹。<br><button class="btn" style="margin-top:6px" onclick="bkPickFolder()">📁 选桌面上的文件夹</button><div style="font-size:11px;color:var(--text3);margin-top:4px">建议先在桌面新建一个「POS备份」文件夹，再选它。选一次就会记住。</div>';
+    }
+  }
+  if(!keepMsg) bkMsg('');
+}
+function openBackupModal() {
+  document.getElementById('backup-modal').classList.add('open');
+  bkRender();
+}
+function closeBackupModal() {
+  if(_bkRunning && !confirm('备份还没做完，关掉会中断。确定关掉？')) return;
+  document.getElementById('backup-modal').classList.remove('open');
+}
+// 今天还没备份 → 选单按钮上显示小红点（下午 5 点后）
+function bkBadge() {
+  const dot = document.getElementById('bk-dot'); if(!dot) return;
+  dot.style.display = (!bkDoneToday() && new Date().getHours() >= 17) ? 'inline-block' : 'none';
+}
+setInterval(bkBadge, 10 * 60 * 1000);
+setTimeout(bkBadge, 3000);
 
 </script>
 </body>
