@@ -1461,6 +1461,7 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
             <span style="color:var(--text3);font-size:12px">至</span>
             <select id="supplier-month-to" onchange="renderSuppliersFilteredView()" style="padding:7px 10px;font-size:13px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif"></select>
             <button class="btn inv-btn" style="background:var(--green);border-color:var(--green);color:#fff;font-weight:700" onclick="invOpen()">📄 PDF 入库</button>
+            <button class="btn inv-btn" onclick="invAliasManager()">🔗 配对记录</button>
             <button class="btn btn-success" onclick="openSupplierAddModal()">+ 新增供应商</button>
           </div>
         </div>
@@ -16158,6 +16159,135 @@ async function invOpenSplit(invoiceId) {
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
   invRender();
+}
+// ── 🔗 配对记录：随时看、改、删记住的配对（不用打开发票）──
+const AM = { rows: [], sup: '', q: '', edit: null, eq: '' };
+function amEl() {
+  let el = document.getElementById('am-modal');
+  if(!el) {
+    el = document.createElement('div'); el.id = 'am-modal';
+    el.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
+    el.innerHTML = '<div id="am-box" style="background:var(--bg);color:var(--text);width:100%;max-width:640px;height:92vh;border-radius:14px 14px 0 0;display:flex;flex-direction:column;overflow:hidden"></div>';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function amClose() { const el = document.getElementById('am-modal'); if(el) el.remove(); document.body.classList.remove('modal-open'); }
+async function invAliasManager(supId) {
+  if(INV_DRY) { alert('测试版的配对存在这台设备上，这里只管正式版的配对。'); return; }
+  if(!guardOnline('看配对记录')) return;
+  Object.assign(AM, { sup: supId || AM.sup || '', q: '', edit: null, eq: '', rows: [] });
+  amEl(); document.body.classList.add('modal-open');
+  document.getElementById('am-box').innerHTML = '<div style="padding:30px;text-align:center;color:var(--text3)">读取配对记录…</div>';
+  await amLoad(); amRender();
+}
+async function amLoad() {
+  const { data, error } = await sb.from('supplier_item_aliases').select('supplier_id, alias_key, item_tbl, item_id, ratio, mix, skip, sample_text, updated_at').order('updated_at', { ascending: false }).limit(5000);
+  if(error) { if(gRpcMissing(error) || /supplier_item_aliases/.test(error.message || '')) alert('要先在 Supabase 跑 inv1.sql。'); else alert('读不到配对记录：' + gMsg(error)); AM.rows = []; return; }
+  // 同一行 PDF 会记两把钥匙（品号、货名），合成一条给你看
+  const g = new Map();
+  for(const a of (data || [])) {
+    if(String(a.alias_key).startsWith('h:')) continue;
+    const k = a.supplier_id + '|' + (a.sample_text || a.alias_key) + '|' + (a.skip ? 'skip' : a.mix ? JSON.stringify(a.mix) : a.item_tbl + ':' + a.item_id) + '|' + a.ratio;
+    if(!g.has(k)) g.set(k, { ...a, keys: [] });
+    g.get(k).keys.push(a.alias_key);
+  }
+  AM.rows = [...g.values()];
+}
+function amWhat(a) {
+  if(a.skip) return '<span style="color:var(--text3)">不入库</span>';
+  if(Array.isArray(a.mix) && a.mix.length) return '几种口味：' + a.mix.map(m => { const x = invFind(m.tbl, m.id); return x ? gEsc(x.name) : '（货已删）'; }).join('，');
+  const it = invFind(a.item_tbl, a.item_id);
+  return it ? '→ ' + gEsc(it.name) : '<span style="color:var(--red)">→ 这样货已经不在 POS 里了</span>';
+}
+function amRender() {
+  const box = document.getElementById('am-box'); if(!box) return;
+  if(AM.edit) { box.innerHTML = amEditHtml(); return; }
+  const supName = id => ((_suppliers || []).find(s => String(s.id) === String(id)) || {}).name || '（供应商已删）';
+  const sups = [...new Set(AM.rows.map(r => String(r.supplier_id)))];
+  box.innerHTML = `
+    <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px">
+      <div style="flex:1;font-size:16px;font-weight:800">🔗 配对记录</div>
+      <button class="btn" style="font-size:14px;padding:6px 12px" onclick="amClose()">关闭</button>
+    </div>
+    <div style="padding:10px 14px;border-bottom:1px solid var(--border)">
+      <select onchange="AM.sup=this.value;amFilter()" style="${INV_INP};width:100%;margin-bottom:8px">
+        <option value="">全部供应商</option>${sups.map(id => `<option value="${gEsc(id)}" ${id === String(AM.sup) ? 'selected' : ''}>${gEsc(supName(id))}</option>`).join('')}</select>
+      <input id="am-q" type="search" placeholder="🔍 打 PDF 上的字或配到的货名" value="${gEsc(AM.q)}" oninput="AM.q=this.value;amFilter()" style="width:100%;box-sizing:border-box;padding:11px 12px;font-size:16px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--bg);color:var(--text)">
+      <div style="font-size:11px;color:var(--text3);margin-top:6px">点一条就能改货、改每包几个，或删掉。删掉后下次那一行会再问你。</div>
+    </div>
+    <div style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 14px">
+      <div id="am-none" style="display:none;text-align:center;padding:20px;color:var(--text3);font-size:13px">没有找到</div>
+      <div id="am-list" style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface)">
+      ${AM.rows.map((a, i) => { const it = invFind(a.item_tbl, a.item_id);
+        return `<div class="am-row" data-s="${gEsc(String(a.supplier_id))}" data-q="${gEsc(invNorm((a.sample_text || '') + ' ' + a.keys.join(' ') + ' ' + (it ? it.name : '')))}" onclick="amOpen(${i})" style="padding:10px;border-bottom:1px solid var(--border);cursor:pointer">
+          <div style="font-size:11px;color:var(--text3)">${gEsc(supName(a.supplier_id))} · PDF：${gEsc(a.sample_text || a.keys[0])}</div>
+          <div style="font-size:13px;font-weight:600;word-break:break-word">${amWhat(a)}${!a.skip && +a.ratio !== 1 ? ` <span style="color:var(--text2);font-weight:400">× ${+a.ratio}</span>` : ''}</div></div>`; }).join('')}
+      </div>
+      ${AM.rows.length ? '' : '<div style="text-align:center;padding:20px;color:var(--text3)">还没有记住的配对</div>'}
+    </div>`;
+  amFilter();
+}
+function amFilter() {
+  const ws = invNorm(AM.q || '').split(' ').filter(Boolean); let n = 0;
+  document.querySelectorAll('#am-list .am-row').forEach(r => {
+    const show = (!AM.sup || r.getAttribute('data-s') === String(AM.sup)) && ws.every(w => (r.getAttribute('data-q') || '').includes(w));
+    r.style.display = show ? '' : 'none'; if(show) n++; });
+  const none = document.getElementById('am-none'); if(none) none.style.display = (n || !AM.rows.length) ? 'none' : '';
+}
+function amOpen(i) { const a = AM.rows[i]; if(!a) return; AM.edit = { i, tbl: a.skip ? null : a.item_tbl, id: a.skip ? null : a.item_id, ratio: +a.ratio || 1, skip: !!a.skip }; AM.eq = ''; amRender(); }
+function amEditHtml() {
+  const e = AM.edit, a = AM.rows[e.i];
+  const cur = e.skip ? '<span style="color:var(--text3)">不入库</span>' : (() => { const it = invFind(e.tbl, e.id); return it ? gEsc(it.name) : (Array.isArray(a.mix) && a.mix.length && !e.id ? amWhat(a) : '<span style="color:var(--red)">还没选货</span>'); })();
+  return `
+    <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px">
+      <button class="btn" style="font-size:14px;padding:6px 12px" onclick="AM.edit=null;amRender()">‹ 返回</button>
+      <div style="flex:1;font-size:15px;font-weight:800">改这个配对</div>
+    </div>
+    <div style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px">
+      <div style="font-size:12px;color:var(--text3)">PDF 上写的</div>
+      <div style="font-size:14px;font-weight:600;margin-bottom:12px;word-break:break-word">${gEsc(a.sample_text || a.keys[0])}</div>
+      <div style="font-size:12px;color:var(--text3)">现在配到</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:12px">${cur}</div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:4px">换成别的货</div>
+      <input id="am-eq" type="search" placeholder="🔍 打货名找" value="${gEsc(AM.eq)}" oninput="AM.eq=this.value;document.getElementById('am-res').innerHTML=amResults()" style="width:100%;box-sizing:border-box;padding:11px 12px;font-size:16px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--bg);color:var(--text)">
+      <div id="am-res">${amResults()}</div>
+      ${e.skip ? '' : `<div style="display:flex;align-items:center;gap:8px;margin-top:14px"><div style="flex:1;font-size:13px">供应商 1 个 = 你几个</div>
+        <input type="number" inputmode="decimal" min="0" step="any" value="${e.ratio}" oninput="AM.edit.ratio=+this.value||1" style="${INV_INP};width:90px;font-size:16px"></div>`}
+      <button class="btn btn-block" style="margin-top:12px;font-size:14px;padding:10px" onclick="AM.edit.skip=!AM.edit.skip;amRender()">${e.skip ? '改回要入库' : '改成不入库（运费、赠品之类）'}</button>
+    </div>
+    <div style="padding:10px 14px;border-top:1px solid var(--border);display:flex;gap:8px">
+      <button class="btn" style="flex:1;font-size:15px;padding:12px;color:var(--red);border-color:var(--red)" onclick="amDelete()">🗑 删掉</button>
+      <button class="btn" style="flex:2;font-size:15px;padding:12px;background:var(--green);border-color:var(--green);color:#fff;font-weight:700" onclick="amSave()">保存</button>
+    </div>`;
+}
+function amResults() {
+  const q = String(AM.eq || '').trim(); if(!q) return '';
+  const ws = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = invStockItems().filter(it => ws.every(w => it.name.toLowerCase().includes(w)) || String(it.barcode || '') === q).sort((a, b) => a.name.localeCompare(b.name));
+  if(!hit.length) return '<div style="font-size:12px;color:var(--text3);padding:6px">找不到</div>';
+  return `<div style="max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid var(--border);border-radius:var(--radius-xs);margin-top:6px">`
+    + hit.slice(0, 100).map(it => `<div onclick="amPick('${itemTable(it)}','${gEsc(String(it.id))}')" style="padding:10px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px">${gEsc(it.name)}${it.pack_size ? ` <span style="font-size:11px;color:var(--text3)">每包 ${it.pack_size}</span>` : ''}</div>`).join('')
+    + '</div>' + (hit.length > 100 ? `<div style="font-size:11px;color:var(--text3);padding:6px">还有 ${hit.length - 100} 样，多打几个字</div>` : '');
+}
+function amPick(tbl, id) { Object.assign(AM.edit, { tbl, id, skip: false }); AM.eq = ''; amRender(); }
+async function amSave() {
+  const e = AM.edit, a = AM.rows[e.i]; if(!e || !a) return;
+  if(!e.skip && !e.id) { alert('请先选一样货，或改成不入库'); return; }
+  if(!guardOnline('改配对')) return;
+  const { data, error } = await sb.rpc('pos_alias_edit', { p_supplier_id: String(a.supplier_id), p_keys: a.keys, p_set: e.skip ? { skip: true, ratio: 1 } : { item_tbl: e.tbl, item_id: String(e.id), ratio: +e.ratio || 1, skip: false } });
+  if(error) { alert(gRpcMissing(error) ? '要先在 Supabase 跑一段 SQL（inv2.sql）才可以改。' : '没有改到：' + gMsg(error)); return; }
+  guardToast('✅ 配对改好了，下次这一行会用新的');
+  AM.edit = null; await amLoad(); amRender();
+}
+async function amDelete() {
+  const e = AM.edit, a = AM.rows[e.i]; if(!e || !a) return;
+  if(!confirm('删掉这个配对？\n\n' + (a.sample_text || a.keys[0]) + '\n\n下次这一行会再问你。库存不会变。')) return;
+  if(!guardOnline('删配对')) return;
+  const { error } = await sb.rpc('pos_alias_edit', { p_supplier_id: String(a.supplier_id), p_keys: a.keys, p_set: null });
+  if(error) { alert(gRpcMissing(error) ? '要先在 Supabase 跑一段 SQL（inv2.sql）才可以删。' : '没有删到：' + gMsg(error)); return; }
+  guardToast('🗑 删掉了，下次这一行会再问你');
+  AM.edit = null; await amLoad(); amRender();
 }
 // PDF 存不上（资料库权限等）也不挡住：单子和配对照样存，只是没附 PDF
 async function invUploadPdf(file) {
