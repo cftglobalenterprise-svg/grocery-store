@@ -14989,6 +14989,13 @@ try { const _q = new URLSearchParams(location.search).get('pdftest');
   else if(_q === '0') { localStorage.removeItem('posPdfDry'); _invUrlMsg = '这台设备的「PDF 入库」用正式版（会真的入库）'; }
   if(_q === '1' || _q === '0') { const _u = new URL(location.href); _u.searchParams.delete('pdftest'); history.replaceState(null, '', _u.pathname + _u.search + _u.hash); }
 } catch(e) {}
+// 测试版：入库窗口里一按就去收银，收完按「回到入库」接着做（网址 ?quickpos=1 打开、?quickpos=0 关掉，只影响这台设备）
+try { const _qp = new URLSearchParams(location.search).get('quickpos');
+  if(_qp === '1') { localStorage.setItem('posQuickPos', '1'); _invUrlMsg = '这台设备打开了测试版：入库时可以直接按「🛒 收银」'; }
+  else if(_qp === '0') { localStorage.removeItem('posQuickPos'); _invUrlMsg = '这台设备关掉了「入库时收银」测试版'; }
+  if(_qp === '1' || _qp === '0') { const _u = new URL(location.href); _u.searchParams.delete('quickpos'); history.replaceState(null, '', _u.pathname + _u.search + _u.hash); }
+} catch(e) {}
+function invQuickOn() { try { return localStorage.getItem('posQuickPos') === '1'; } catch(e) { return false; } }
 const INV_DRY = !INV_LIVE || (() => { try { return localStorage.getItem('posPdfDry') === '1'; } catch(e) { return false; } })();
 const INV_ON = true;
 (function invSetupSwitch() {
@@ -15354,9 +15361,33 @@ function invDrop(e) {
 function invClose() {
   if(INV.busy) return;
   if(INV.lines.length && !INV.split && !confirm('还没入库，确定关掉？读到的资料会不见。')) return;
+  const bk = document.getElementById('inv-back'); if(bk) bk.remove();
   invModalEl().style.display = 'none';
   document.body.classList.remove('modal-open');
   INV.lines = [];
+}
+// 🛒 收银：入库窗口先收起来（进度留着），去门市收银；收完按「回到入库」
+function invQuickPos() {
+  if(INV.busy) return;
+  invCloseLine();
+  try { invSaveDraft(); } catch(e) {}
+  invModalEl().style.display = 'none';
+  document.body.classList.remove('modal-open');
+  try { posSwitchTab('instore'); } catch(e) { console.error(e); }
+  let bk = document.getElementById('inv-back');
+  if(!bk) { bk = document.createElement('button'); bk.id = 'inv-back'; document.body.appendChild(bk); }
+  const left = INV.lines.filter(l => !invDone(l)).length;
+  bk.className = 'btn';
+  bk.style.cssText = 'position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 70px);z-index:2150;padding:10px 14px;font-size:14px;font-weight:700;background:var(--blue);border-color:var(--blue);color:#fff;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+  bk.textContent = `↩ 回到入库${left ? `（还有 ${left} 行）` : ''}`;
+  bk.onclick = invQuickBack;
+}
+function invQuickBack() {
+  const bk = document.getElementById('inv-back'); if(bk) bk.remove();
+  if(!INV.lines.length) return;
+  invModalEl().style.display = 'flex';
+  document.body.classList.add('modal-open');
+  invRender();
 }
 function invLocDefault() { try { return localStorage.getItem('invLoc') || 'home'; } catch(e) { return 'home'; } }
 
@@ -15408,7 +15439,8 @@ async function invRematch() {
 // ── 边做边存：每改一下就存在这台设备，停电、关掉、刷新后重开同一张单，接着做 ──
 const INV_DRAFT_FIELDS = ['mode', 'item', 'ok', 'conf', 'ratio', 'ratioEdited', 'ratioSrc', 'ratioWarn', 'mix', 'set', 'mixLater', 'newItem', 'touched', 'skipBulk', 'qty', 'aliasHit', 'costUpd', 'newSell'];
 function invDraftKey() {
-  if(INV.split || !INV.lines.length) return '';
+  if(!INV.lines.length) return '';
+  if(INV.split) return 'invDraft:split:' + INV.split.inv.id + '|' + INV.lines.length; // 继续处理也边做边存
   return 'invDraft:' + [INV.sup, INV.head.no, INV.lines.length, INV.head.sum].join('|');
 }
 let _invDraftT = null;
@@ -15512,7 +15544,8 @@ function invRender(showRaw) {
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)">
       <div style="font-size:16px;font-weight:700">📄 ${sp ? '继续处理这张发票' : '发票 PDF 入库'}${INV_DRY ? ' <span style="font-size:11px;font-weight:700;color:#fff;background:var(--amber);border-radius:4px;padding:2px 6px;vertical-align:middle">测试版 · 不会入库</span>' : ''}</div>
-      <button onclick="invClose()" style="border:none;background:none;font-size:20px;cursor:pointer;color:var(--text3)">✕</button>
+      <div style="display:flex;align-items:center;gap:8px">${invQuickOn() && INV.lines.length ? `<button class="btn" style="font-size:14px;font-weight:700;padding:7px 12px;background:var(--green);border-color:var(--green);color:#fff" onclick="invQuickPos()">🛒 收银</button>` : ''}
+      <button onclick="invClose()" style="border:none;background:none;font-size:20px;cursor:pointer;color:var(--text3)">✕</button></div>
     </div>${body}`;
 }
 const INV_GROUPS = [
@@ -16383,6 +16416,7 @@ async function invOpenSplit(invoiceId) {
     }
     return l;
   });
+  invLoadDraft();
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
   invRender();
