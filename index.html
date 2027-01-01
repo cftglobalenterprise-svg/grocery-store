@@ -776,6 +776,9 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
       <button class="nav-btn" id="navbtn-hq" onclick="posSwitchTab('hq')" style="display:none">
         <span class="nav-icon">🏢</span> 总部报表
       </button>
+      <button class="nav-btn" id="navbtn-notes" onclick="posSwitchTab('notes')" style="display:none">
+        <span class="nav-icon">📝</span> 备忘录
+      </button>
       <button class="nav-btn" id="navbtn-debtors" onclick="posSwitchTab('debtors')" style="display:none">
         <span class="nav-icon">📒</span> 欠款
       </button>
@@ -1475,6 +1478,23 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
         <iframe id="aiboard-frame" title="AI 员工看板" data-src="https://cftglobalenterprise-svg.github.io/ai-team-board/" style="display:block;width:100%;height:100%;border:0;background:#fff" referrerpolicy="no-referrer-when-downgrade" allow="clipboard-write"></iframe>
       </div>
 
+      <!-- ══ 备忘录 (刻意不用 <template>：常驻在页面里，换页回来直接显示，不重新读资料) ══ -->
+      <div id="page-notes" class="page">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <div style="font-size:20px;font-weight:700">📝 备忘录</div>
+            <div style="font-size:12px;color:var(--text3);margin-top:3px">手机和电脑都看得到 · 换页回来不会重新读</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn" style="margin:0;font-size:12px;padding:7px 10px" onclick="notesReload()" title="看别的设备刚写的">🔄 读最新</button>
+            <button class="btn" style="margin:0;background:var(--blue);border-color:var(--blue);color:#fff;font-size:14px;padding:8px 14px;font-weight:700" onclick="notesNew()">+ 新备忘</button>
+          </div>
+        </div>
+        <div id="nt-banner" style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.6"></div>
+        <input id="nt-search" type="search" placeholder="🔍 找备忘录…" oninput="notesRender()" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;margin-bottom:10px;background:var(--surface)">
+        <div id="nt-list"></div>
+      </div>
+
       <!-- ══ CUSTOMERS PAGE ════════════════════════════ -->
       <!-- HOLIDAYS / MEMO PAGE -->
       <div id="page-holidays" class="page"></div>
@@ -2036,6 +2056,21 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
 </div>
 
 <!-- CLOCK IN/OUT MODAL -->
+<div class="modal-overlay" id="nt-modal" onclick="if(event.target===this)notesClose()" style="z-index:1240">
+  <div class="modal" style="max-width:560px;display:flex;flex-direction:column;gap:8px">
+    <div style="display:flex;align-items:center;gap:8px">
+      <input id="nt-title" placeholder="标题（可以不写）" oninput="notesEdited()" style="flex:1;min-width:0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:16px;font-weight:700;background:var(--surface)">
+      <button class="btn" id="nt-pin" style="margin:0;padding:7px 10px;font-size:13px" onclick="notesTogglePin()">📌</button>
+    </div>
+    <textarea id="nt-body" placeholder="写点什么…" oninput="notesEdited()" style="width:100%;box-sizing:border-box;min-height:46vh;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:16px;line-height:1.6;resize:vertical;font-family:inherit;background:var(--surface)"></textarea>
+    <div id="nt-status" style="font-size:12px;color:var(--text3);min-height:16px"></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn" style="margin:0;color:#b91c1c" onclick="notesDelete()">🗑 删除</button>
+      <button class="btn" style="margin:0;background:var(--blue);border-color:var(--blue);color:#fff;flex:1;font-weight:700" onclick="notesClose()">完成</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="bk-nag-modal" style="z-index:1260">
   <div class="modal" style="max-width:360px;text-align:center">
     <div style="font-size:40px;margin-bottom:4px">💾</div>
@@ -11142,6 +11177,7 @@ function _posSwitchTabInner(t) {
   else if(t === 'ledger') { renderLedgerPage(); }
   else if(t === 'owner') { renderOwnerPage(); }
   else if(t === 'suppliers') { renderSuppliersPage(); }
+  else if(t === 'notes') { notesOnShow(); }
   else if(t === 'aiboard') {
     // 懒加载：第一次进入才设 src，之后切回来不重载（保留看板登入状态）
     const fr = document.getElementById('aiboard-frame');
@@ -11389,7 +11425,7 @@ function applyRolePermissions(role) {
   } else {
     // 总部: 全部功能 + 总部报表
     ['navbtn-instore','navbtn-stock','navbtn-orders','navbtn-debtors',
-     'navbtn-hq','navbtn-payroll','navbtn-lhdn','navbtn-assets','navbtn-owner','navbtn-aiboard','navbtn-cropper','navbtn-suppliers','navbtn-backup'].forEach(id => {
+     'navbtn-hq','navbtn-payroll','navbtn-lhdn','navbtn-assets','navbtn-owner','navbtn-aiboard','navbtn-cropper','navbtn-suppliers','navbtn-backup','navbtn-notes'].forEach(id => {
       const el = document.getElementById(id);
       if(el) el.style.display = (id === 'navbtn-lhdn' && !SHOW_LHDN_NAV) ? 'none' : '';
     });
@@ -18603,6 +18639,220 @@ async function saveBudgetPercentages() {
   await renderBudgetTab();
   showPosToast('✅ 比例已更新');
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// 📝 备忘录（总部用）
+//  · 资料存在 Supabase 表 pos_notes，手机和电脑都看得到。
+//  · 省流量：只在这次打开 POS 后第一次进备忘录时读一次，之后换页回来直接用手上的，不再读。
+//    想看别的设备刚写的 → 按「🔄 读最新」。没有 realtime 订阅。
+//  · 打字时 1 秒后自动存，只存改过的那一张。
+//  · 这台设备也留一份（localStorage），没网或还没建表时照样能写，连上网 / 建好表后自动上传。
+// ═══════════════════════════════════════════════════════════════════
+const NT_LS = 'posNotes_v1';
+const NT = { list: [], dirty: new Set(), del: new Set(), loaded: false, loading: false, needSql: false, netFail: false, openId: null, timer: null, retry: null, saving: false };
+function _ntEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function _ntUuid() {
+  if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+}
+function _ntIsMissingTable(err) {
+  const m = String((err && ((err.code || '') + ' ' + (err.message || ''))) || err);
+  return /PGRST205|42P01|Could not find the table|does not exist/i.test(m);
+}
+function notesSaveLocal() {
+  try { localStorage.setItem(NT_LS, JSON.stringify({ list: NT.list, dirty: [...NT.dirty], del: [...NT.del] })); } catch(e) {}
+}
+function notesLoadLocal() {
+  try {
+    const o = JSON.parse(localStorage.getItem(NT_LS) || 'null');
+    if(o && Array.isArray(o.list)) { NT.list = o.list; NT.dirty = new Set(o.dirty || []); NT.del = new Set(o.del || []); }
+  } catch(e) {}
+}
+// 进备忘录页：第一次才读，之后直接画手上的
+function notesOnShow() {
+  if(!NT.loaded && !NT.loading) { notesLoadLocal(); notesRender(); notesFetch(); }
+  else notesRender();
+}
+function notesReload() { if(!NT.loading) notesFetch(true); }
+async function notesFetch(manual) {
+  NT.loading = true; notesBanner();
+  try {
+    const { data, error } = await sb.from('pos_notes').select('*').order('updated_at', { ascending: false });
+    if(error) throw error;
+    NT.needSql = false; NT.netFail = false;
+    // 合并：云端为准，这台设备还没上传的改动保留
+    const local = new Map(NT.list.map(n => [n.id, n]));
+    const merged = [];
+    for(const r of (data || [])) {
+      if(NT.del.has(r.id)) continue;
+      if(NT.dirty.has(r.id) && local.has(r.id)) merged.push(local.get(r.id));
+      else merged.push({ id: r.id, title: r.title || '', body: r.body || '', pinned: !!r.pinned, created_at: r.created_at, updated_at: r.updated_at });
+      local.delete(r.id);
+    }
+    for(const [id, n] of local) if(NT.dirty.has(id)) merged.push(n); // 这台设备新写、还没上传的
+    NT.list = merged; NT.loaded = true;
+    notesSaveLocal();
+    if(manual) showPosToast('✅ 已读最新的备忘录');
+  } catch(e) {
+    if(_ntIsMissingTable(e)) { NT.needSql = true; NT.loaded = true; }
+    else { NT.netFail = true; if(manual) showPosToast('📴 连不上，先用这台设备存的'); }
+  } finally {
+    NT.loading = false; notesRender(); notesBanner();
+    if(NT.dirty.size || NT.del.size) notesFlushSoon(300);
+  }
+}
+function notesBanner() {
+  const b = document.getElementById('nt-banner'); if(!b) return;
+  let html = '', st = '';
+  if(NT.needSql) {
+    html = '⚠️ 备忘录还没开通：要先在 Supabase 的 SQL Editor 跑一次 <b>notes1.sql</b>（只会新开一个 pos_notes 表）。<br>现在写的先存在这台设备，开通后会自动上传。';
+    st = 'background:#fef3c7;color:#92400e;border:1px solid #fde68a';
+  } else if(NT.loading && !NT.list.length) {
+    html = '读取中…'; st = 'background:var(--surface2);color:var(--text3)';
+  } else if(NT.netFail) {
+    html = '📴 连不上网，显示的是这台设备存的。写的东西会先存着，连上网自动上传。';
+    st = 'background:#fee2e2;color:#991b1b;border:1px solid #fecaca';
+  }
+  b.innerHTML = html; b.style.cssText = (html ? 'display:block;' : 'display:none;') + 'margin-bottom:10px;padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.6;' + st;
+}
+function _ntTime(s) {
+  const d = new Date(s); if(isNaN(d)) return '';
+  const p = n => String(n).padStart(2, '0');
+  const now = new Date();
+  const day = (d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  return day + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function notesSorted() {
+  return NT.list.slice().sort((a, b) => (b.pinned - a.pinned) || String(b.updated_at).localeCompare(String(a.updated_at)));
+}
+function notesRender() {
+  const el = document.getElementById('nt-list'); if(!el) return;
+  const q = ((document.getElementById('nt-search') || {}).value || '').trim().toLowerCase();
+  const rows = notesSorted().filter(n => !q || (n.title + '\n' + n.body).toLowerCase().includes(q));
+  if(!rows.length) {
+    el.innerHTML = '<div style="text-align:center;color:var(--text3);font-size:14px;padding:40px 10px">' + (q ? '找不到' : (NT.loading ? '' : '还没有备忘录，按「+ 新备忘」开始写')) + '</div>';
+    return;
+  }
+  el.innerHTML = rows.map(n => {
+    const lines = String(n.body || '').split('\n').filter(s => s.trim());
+    const head = n.title.trim() || lines.shift() || '（空白）';
+    const prev = lines.slice(0, 3).join('\n');
+    return '<div onclick="notesOpen(\'' + n.id + '\')" style="cursor:pointer;background:var(--surface);border:1px solid ' + (n.pinned ? '#fcd34d' : 'var(--border)') + ';border-radius:10px;padding:12px 14px;margin-bottom:8px">' +
+      '<div style="display:flex;gap:6px;align-items:baseline"><div style="flex:1;min-width:0;font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (n.pinned ? '📌 ' : '') + _ntEsc(head) + '</div>' +
+      '<div style="font-size:11px;color:var(--text3);white-space:nowrap">' + (NT.dirty.has(n.id) ? '⏳ ' : '') + _ntTime(n.updated_at) + '</div></div>' +
+      (prev ? '<div style="font-size:13px;color:var(--text2);margin-top:4px;white-space:pre-wrap;line-height:1.5;max-height:4.5em;overflow:hidden">' + _ntEsc(prev) + '</div>' : '') +
+      '</div>';
+  }).join('');
+}
+function _ntOpenModal() { const m = document.getElementById('nt-modal'); m.classList.add('open'); m.style.display = 'flex'; document.body.classList.add('modal-open'); }
+function notesNew() {
+  const now = new Date().toISOString();
+  const n = { id: _ntUuid(), title: '', body: '', pinned: false, created_at: now, updated_at: now, _new: true };
+  NT.list.unshift(n);
+  notesOpen(n.id);
+  setTimeout(() => document.getElementById('nt-body')?.focus(), 60);
+}
+function notesOpen(id) {
+  const n = NT.list.find(x => x.id === id); if(!n) return;
+  NT.openId = id;
+  document.getElementById('nt-title').value = n.title || '';
+  document.getElementById('nt-body').value = n.body || '';
+  notesPinBtn(n);
+  notesStatus();
+  _ntOpenModal();
+}
+function notesPinBtn(n) {
+  const b = document.getElementById('nt-pin'); if(!b) return;
+  b.textContent = n.pinned ? '📌 已置顶' : '📌 置顶';
+  b.style.background = n.pinned ? '#fef3c7' : '';
+}
+function _ntCur() { return NT.list.find(x => x.id === NT.openId); }
+function notesEdited() {
+  const n = _ntCur(); if(!n) return;
+  n.title = document.getElementById('nt-title').value;
+  n.body = document.getElementById('nt-body').value;
+  n.updated_at = new Date().toISOString();
+  if(n.title.trim() || n.body.trim()) delete n._new;
+  NT.dirty.add(n.id); notesSaveLocal();
+  notesStatus('typing');
+  notesFlushSoon(1000);
+}
+function notesTogglePin() {
+  const n = _ntCur(); if(!n) return;
+  n.pinned = !n.pinned; n.updated_at = new Date().toISOString();
+  NT.dirty.add(n.id); notesSaveLocal(); notesPinBtn(n); notesFlushSoon(300);
+}
+function notesStatus(s) {
+  const el = document.getElementById('nt-status'); if(!el) return;
+  const n = _ntCur();
+  if(s === 'typing' || NT.saving) { el.textContent = '保存中…'; el.style.color = 'var(--text3)'; return; }
+  if(n && NT.dirty.has(n.id)) {
+    el.textContent = NT.needSql ? '💾 已存在这台设备（备忘录还没开通，开通后自动上传）' : '💾 已存在这台设备，连上网会自动上传';
+    el.style.color = '#b45309'; return;
+  }
+  el.textContent = n && !n._new ? '✓ 已存到云端' : ''; el.style.color = '#15803d';
+}
+function notesClose() {
+  const n = _ntCur();
+  const m = document.getElementById('nt-modal'); m.classList.remove('open'); m.style.display = 'none'; document.body.classList.remove('modal-open');
+  NT.openId = null;
+  if(n && !n.title.trim() && !n.body.trim()) {
+    // 空白的就不留
+    NT.list = NT.list.filter(x => x.id !== n.id);
+    if(!n._new || NT.dirty.has(n.id)) { NT.dirty.delete(n.id); NT.del.add(n.id); }
+    notesSaveLocal();
+  }
+  notesRender();
+  notesFlushSoon(0);
+}
+function notesDelete() {
+  const n = _ntCur(); if(!n) return;
+  if((n.title.trim() || n.body.trim()) && !confirm('确定要删除这张备忘录吗？删除后找不回来。')) return;
+  NT.list = NT.list.filter(x => x.id !== n.id);
+  NT.dirty.delete(n.id); NT.del.add(n.id); notesSaveLocal();
+  const m = document.getElementById('nt-modal'); m.classList.remove('open'); m.style.display = 'none'; document.body.classList.remove('modal-open');
+  NT.openId = null;
+  notesRender(); notesFlushSoon(0);
+}
+function notesFlushSoon(ms) { clearTimeout(NT.timer); NT.timer = setTimeout(notesFlush, ms); }
+async function notesFlush() {
+  if(NT.saving) { notesFlushSoon(500); return; }
+  if(!NT.dirty.size && !NT.del.size) { notesStatus(); return; }
+  if(NT.needSql) { notesStatus(); return; }
+  NT.saving = true;
+  const dirtyIds = [...NT.dirty], delIds = [...NT.del];
+  let failed = false;
+  try {
+    const rows = dirtyIds.map(id => NT.list.find(x => x.id === id)).filter(Boolean)
+      .map(n => ({ id: n.id, title: n.title || '', body: n.body || '', pinned: !!n.pinned, created_at: n.created_at, updated_at: n.updated_at }));
+    const stamp = new Map(rows.map(r => [r.id, r.updated_at]));
+    if(rows.length) {
+      const { error } = await sb.from('pos_notes').upsert(rows, { onConflict: 'id' });
+      if(error) throw error;
+      // 上传途中又改了的，留着下次再存
+      for(const id of dirtyIds) { const n = NT.list.find(x => x.id === id); if(!n || n.updated_at === stamp.get(id)) NT.dirty.delete(id); }
+    } else dirtyIds.forEach(id => { if(!NT.list.find(x => x.id === id)) NT.dirty.delete(id); });
+    if(delIds.length) {
+      const { error } = await sb.from('pos_notes').delete().in('id', delIds);
+      if(error) throw error;
+      delIds.forEach(id => NT.del.delete(id));
+    }
+    NT.netFail = false;
+  } catch(e) {
+    failed = true;
+    if(_ntIsMissingTable(e)) NT.needSql = true; else NT.netFail = true;
+  } finally {
+    NT.saving = false; notesSaveLocal();
+    notesStatus(); notesBanner();
+    if(document.getElementById('page-notes')?.classList.contains('active') && !NT.openId) notesRender();
+    clearTimeout(NT.retry);
+    if(failed && !NT.needSql) NT.retry = setTimeout(notesFlush, 30000);
+    else if(NT.dirty.size || NT.del.size) notesFlushSoon(300);
+  }
+}
+window.addEventListener('online', () => { if(NT.dirty.size || NT.del.size) notesFlushSoon(500); });
+// 开着 POS 时这台设备有还没上传的备忘录 → 开机后试着上传（不读列表，不耗流量）
+setTimeout(() => { notesLoadLocal(); if(NT.dirty.size || NT.del.size) notesFlushSoon(0); }, 8000);
 
 // ═══════════════════════════════════════════════════════════════════
 // 每日备份到电脑（总部用）
