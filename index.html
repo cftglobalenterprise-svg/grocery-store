@@ -15672,7 +15672,7 @@ function invNewHtml(l, i) {
   const cats = invCatsFor(n.biz);
   const row = (t, x) => `<div style="margin-bottom:8px"><div style="font-size:11px;color:var(--text3);margin-bottom:2px">${t}</div>${x}</div>`;
   return `<div style="border:1px solid var(--blue);border-radius:var(--radius-xs);padding:10px;margin-top:4px">
-    <div style="font-size:13px;font-weight:700;color:var(--blue);margin-bottom:8px">➕ 新增货品${INV_DRY ? '（测试版：只是试，不会真的建）' : '（按确认入库时才建）'}</div>
+    <div style="font-size:13px;font-weight:700;color:var(--blue);margin-bottom:8px">➕ 新增货品${INV_DRY ? '（测试版：只是试，不会真的建）' : ''}</div>
     ${row('货名（可以改成你习惯的叫法）', `<input value="${gEsc(n.name)}" oninput="invNewSet(${i},'name',this.value)" style="${INV_INP};width:100%">`)}
     ${row('哪一盘生意', `<select onchange="invNewSet(${i},'biz',this.value,true)" style="${INV_INP};width:100%"><option value="A" ${n.biz !== 'K19' ? 'selected' : ''}>电子烟</option><option value="K19" ${n.biz === 'K19' ? 'selected' : ''}>杂货店</option></select>`)}
     ${row('Category', n.newCat
@@ -15682,8 +15682,72 @@ function invNewHtml(l, i) {
       <div style="flex:1">${row('卖价 RM', `<input type="number" step="0.01" inputmode="decimal" value="${n.sell}" oninput="invNewSet(${i},'sell',this.value)" style="${INV_INP};width:100%">`)}</div>
       <div style="flex:1">${row('进价 RM（一个）', `<input type="number" step="0.01" inputmode="decimal" value="${n.cost}" oninput="invNewSet(${i},'cost',this.value)" style="${INV_INP};width:100%">`)}</div>
     </div>
-    <div style="font-size:11px;color:var(--text3)">按完成后，这样货会建好，同时入库 <b>${invTotalQty(l)}</b> 个。${+l.ratio !== 1 ? '' : '一包几个就改上面的乘数。'}</div>
+    ${INV_DRY ? `<div style="font-size:11px;color:var(--text3)">按完成后，这样货会建好，同时入库 <b>${invTotalQty(l)}</b> 个。</div>`
+      : `<button class="btn btn-block" style="padding:11px;font-size:15px;font-weight:700;background:var(--blue);border-color:var(--blue);color:#fff" onclick="invBuildLine(${i})">✅ 马上建好这样货（库存 0）</button>
+    <div style="font-size:11px;color:var(--text3);margin-top:4px">建好后这张单别的行也能选到它和它的 category。库存等入库时才加。</div>`}
   </div>`;
+}
+// ── 新增货品：马上建进 POS（库存 0），同一张单别的行就能选到这样货和它的 category ──
+async function invCreateItem(n, cost) {
+  const tbl = n.biz === 'K19' ? 'g_items' : 'items';
+  const name = String(n.name || '').trim(), cat = String(n.newCat ? n.newCatName : n.category || '').trim();
+  const same = (items || []).find(it => itemTable(it) === tbl && String(it.name || '').trim().toLowerCase() === name.toLowerCase());
+  if(same) return { ...invRef(same), reused: true }; // 已经有同名的货 → 用回它，不重复建
+  const row = { name, category: cat || null, price: +n.sell || 0, cost_price: +cost || 0, business: n.biz === 'K19' ? 'K19' : 'A', threshold: 10, home_qty: 0, shop_qty: 0 };
+  let data, error;
+  for(let t = 0; t < 4; t++) { // 哪个栏位资料库没有，就拿掉再试
+    ({ data, error } = await sb.from(tbl).insert(row).select());
+    const m = error && /column "?([a-z_]+)"? .*(does not exist|schema cache)/i.exec(error.message || '');
+    if(m && m[1] in row && m[1] !== 'name') { delete row[m[1]]; continue; }
+    break;
+  }
+  if(error) throw error;
+  const rec = Array.isArray(data) ? data[0] : data;
+  if(!rec || rec.id == null) throw new Error('建好了但读不到编号');
+  try { await loadItems(); } catch(e) {}
+  if(!invFind(tbl, rec.id)) { try { (items || []).push({ ...rec, _table: tbl }); } catch(e) {} }
+  return { tbl, id: String(rec.id) };
+}
+function invNewLineCost(l) { const n = l.newItem || {}; return n.cost !== '' && n.cost != null ? +n.cost || 0 : (+l.price > 0 ? Math.round(+l.price / (+l.ratio || 1) * 100) / 100 : 0); }
+function invNewFormReady(n) { return !!(String(n.name || '').trim() && String(n.newCat ? n.newCatName || '' : n.category || '').trim() && +n.sell > 0); }
+async function invBuildLine(i, quiet) {
+  const l = INV.lines[i]; if(!l || l.mode !== 'new' || INV_DRY) return true;
+  if(!invNewFormReady(l.newItem || {})) { if(!quiet) alert('请填好货名、category 和卖价'); return false; }
+  if(!guardOnline('新增货品')) return false;
+  try {
+    const ref = await invCreateItem(l.newItem, invNewLineCost(l));
+    Object.assign(l, { mode: 'one', item: { tbl: ref.tbl, id: ref.id }, ok: true, conf: 'sure', aliasHit: false, pick: false, newItem: null, touched: true, builtNew: true });
+    if(!quiet) guardToast(ref.reused ? '✅ POS 里已经有同名的货，直接用它' : '✅ 建好了（库存 0），别的行也可以选到它和它的 category');
+    if(document.getElementById('inv-line-' + i)) invRerenderLine(i);
+    invRenderStatsSoon(); try { invSaveDraft(); } catch(e) {}
+    return true;
+  } catch(e) { alert('没有建到：' + gMsg(e)); return false; }
+}
+async function invBuildSetPart(i, k, quiet) {
+  const l = INV.lines[i], c = l && l.set && l.set[k]; if(!c || !c.newItem || INV_DRY) return true;
+  if(!invNewFormReady(c.newItem)) { if(!quiet) alert('请填好零件的货名、category 和卖价'); return false; }
+  if(!guardOnline('新增货品')) return false;
+  try {
+    const ref = await invCreateItem(c.newItem, invSetNewCost(l, k));
+    l.set[k] = { tbl: ref.tbl, id: ref.id, n: +c.n || 1 }; l.touched = true; l.aliasHit = false;
+    if(!quiet) guardToast(ref.reused ? '✅ POS 里已经有同名的货，直接用它' : '✅ 零件建好了（库存 0）');
+    if(document.getElementById('inv-line-' + i)) invRerenderLine(i);
+    invRenderStatsSoon(); try { invSaveDraft(); } catch(e) {}
+    return true;
+  } catch(e) { alert('没有建到：' + gMsg(e)); return false; }
+}
+function invHasPendingNew() { return !INV_DRY && INV.lines.some(l => (l.mode === 'new' && invNewFormReady(l.newItem || {}) && invTotalQty(l) > 0) || (l.mode === 'set' && (l.set || []).some(c => c.newItem && invNewFormReady(c.newItem)))); }
+// 存单或入库前：填好但还没建的新货，先建好
+async function invBuildPendingNew() {
+  if(INV_DRY) return true;
+  let n = 0;
+  for(let i = 0; i < INV.lines.length; i++) {
+    const l = INV.lines[i];
+    if(l.mode === 'new' && invNewFormReady(l.newItem || {}) && invTotalQty(l) > 0) { if(!(await invBuildLine(i, true))) return false; n++; }
+    if(l.mode === 'set') for(let k = 0; k < (l.set || []).length; k++) if(l.set[k].newItem && invNewFormReady(l.set[k].newItem)) { if(!(await invBuildSetPart(i, k, true))) return false; n++; }
+  }
+  if(n) guardToast(`✅ 先建好了 ${n} 样新货（库存 0）`);
+  return true;
 }
 function invNewSet(i, f, v, rerender) {
   const l = INV.lines[i]; l.newItem = l.newItem || {};
@@ -15882,7 +15946,7 @@ function invSetHtml(l, i) {
     <div id="inv-setsum-${i}" style="font-size:12px;font-weight:700;color:var(--green);margin:4px 0">${invSetSumHtml(l)}</div>
     ${invPickerHtml(i, 'set')}
     <button class="btn btn-block" style="margin-top:8px;padding:10px;font-weight:700;border-color:var(--blue);color:var(--blue)" onclick="invSetNewAdd(${i},'${biz}')">➕ POS 里没有这样零件，新增一样</button>
-    <div style="font-size:11px;color:var(--text3);margin-top:6px">成本价：这一行不会改现有货的成本价。新增的零件，成本价按卖价比例分这一套的单价，可以自己改。</div>`;
+    <div style="font-size:11px;color:var(--text3);margin-top:6px">成本价：这一行不会改现有货的成本价。新增的零件，成本价按卖价比例分这一套的单价，可以自己改。建好的零件马上在 POS 里，库存等入库时才加。</div>`;
 }
 function invSetNewHtml(c, i, k) {
   const n = c.newItem, cats = invCatsFor(n.biz);
@@ -15892,7 +15956,8 @@ function invSetNewHtml(c, i, k) {
       ? `<div style="display:flex;gap:6px"><input placeholder="新 category 名字" value="${gEsc(n.newCatName || '')}" oninput="invSetNewSet(${i},${k},'newCatName',this.value)" style="${INV_INP};flex:1;font-size:16px"><button class="btn" style="font-size:12px" onclick="invSetNewSet(${i},${k},'newCat',false,true)">用现有的</button></div>`
       : `<select onchange="if(this.value==='__new'){invSetNewSet(${i},${k},'newCat',true,true)}else{invSetNewSet(${i},${k},'category',this.value,true)}" style="${INV_INP};width:100%;font-size:16px"><option value="">-- 选 category --</option>${cats.map(x => `<option ${x === n.category ? 'selected' : ''}>${gEsc(x)}</option>`).join('')}<option value="__new">＋ 新的 category</option></select>`)
     + `<div style="display:flex;gap:8px">${row('卖价 RM', `<input type="number" step="0.01" inputmode="decimal" value="${n.sell}" oninput="invSetNewSet(${i},${k},'sell',this.value)" style="${INV_INP};width:100%;font-size:16px">`)}
-       ${row('成本价 RM（一个）', `<input type="number" step="0.01" inputmode="decimal" value="${n.cost === '' || n.cost == null ? '' : n.cost}" placeholder="${invSetNewCost(INV.lines[i], k) || ''}" oninput="invSetNewSet(${i},${k},'cost',this.value)" style="${INV_INP};width:100%;font-size:16px">`)}</div>`;
+       ${row('成本价 RM（一个）', `<input type="number" step="0.01" inputmode="decimal" value="${n.cost === '' || n.cost == null ? '' : n.cost}" placeholder="${invSetNewCost(INV.lines[i], k) || ''}" oninput="invSetNewSet(${i},${k},'cost',this.value)" style="${INV_INP};width:100%;font-size:16px">`)}</div>`
+    + (INV_DRY ? '' : `<button class="btn btn-block" style="margin-top:8px;padding:10px;font-size:14px;font-weight:700;background:var(--blue);border-color:var(--blue);color:#fff" onclick="invBuildSetPart(${i},${k})">✅ 马上建好这个零件（库存 0）</button>`);
 }
 // 新零件的成本价（没自己填的话）：这一套的单价 ÷ 每包，按各零件卖价的比例分
 function invSetNewCost(l, k) {
@@ -16041,6 +16106,7 @@ async function invConfirm() {
   if(INV.busy) return;
   if(!INV.sup) { alert('请先选供应商'); return; }
   if(!INV_DRY && !guardOnline('入库')) return;
+  if(!INV_DRY && invHasPendingNew() && !(await invBuildPendingNew())) return;
   const sp = INV.split;
   const moves = invMoves();
   const news = INV_DRY ? [] : invNewItems();
@@ -16143,6 +16209,7 @@ async function invLearnOnly() {
   if(INV.busy || INV_DRY) return;
   if(!INV.sup) { alert('请先选供应商'); return; }
   if(!guardOnline('存配对')) return;
+  if(invHasPendingNew() && !(await invBuildPendingNew())) return;
   const aliases = invAliasRows(INV.lines).filter(a => !a.item_ref && a.setRef === undefined);
   const nDone = INV.lines.filter(l => invDone(l) && l.mode !== 'new' && !l.aliasHit).length;
   if(!aliases.length) { alert('还没有配好的行'); return; }
@@ -16171,6 +16238,7 @@ async function invSaveMatches() {
   if(INV.busy || INV_DRY) return;
   if(!INV.sup) { alert('请先选供应商'); return; }
   if(!guardOnline('存配对')) return;
+  if(invHasPendingNew() && !(await invBuildPendingNew())) return;
   const sp = INV.split;
   const aliases = invAliasRows(INV.lines).filter(a => !a.item_ref && a.setRef === undefined);
   const nDone = INV.lines.filter(l => invDone(l) && l.mode !== 'new').length;
@@ -16212,7 +16280,7 @@ async function invSaveMatches() {
       alert('没有存到：' + gMsg(error) + (error.code ? '' : '\n网络不稳，请再按一次。')); setSync('err', '没有存到'); return;
     }
     setSync('ok', `已记下 ${nDone} 行配对 · ${timeNow()}`);
-    guardToast(`📝 已记下 ${nDone} 行配对，库存没有动。` + (nNew ? `\n新增货品的 ${nNew} 行要入库时才建，现在没存。` : '') + '\n货到了，到供应商收据最上面「等货到」那里按「继续处理」再入库。' + (INV.pdfFail ? '\n（PDF 文件这次没附上，单子和配对照样存了。）' : ''));
+    guardToast(`📝 已记下 ${nDone} 行配对，库存没有动。` + (nNew ? `\n新增货品有 ${nNew} 行还没填好，没有建。` : '') + '\n货到了，到供应商收据最上面「等货到」那里按「继续处理」再入库。' + (INV.pdfFail ? '\n（PDF 文件这次没附上，单子和配对照样存了。）' : ''));
     invClearDraft();
     INV.lines = []; INV.busy = false; INV.busyTxt = null;
     invModalEl().style.display = 'none'; document.body.classList.remove('modal-open');
@@ -16298,12 +16366,21 @@ async function invOpenSplit(invoiceId) {
     } else {
       invMatch(l);
       if(r.ratio && r.ratio !== 1 && !l.aliasHit) l.ratio = r.ratio;
+      // 上次填好但还没建的新货 / 套装，接回来
+      if(!l.aliasHit && r.mode === 'new' && r.newItem) Object.assign(l, { mode: 'new', newItem: { ...r.newItem }, ratio: r.ratio || 1 });
+      if(!l.aliasHit && r.mode === 'set' && Array.isArray(r.mix)) {
+        const set = r.mix.map(m => m.newItem ? { n: +m.n || 1, newItem: { ...m.newItem } } : (m.id && invFind(m.tbl, m.id) ? { tbl: m.tbl, id: String(m.id), n: +m.n || 1 } : null)).filter(Boolean);
+        if(set.length) Object.assign(l, { mode: 'set', set, ratio: r.ratio || 1 });
+      }
     }
     return l;
   });
   invModalEl().style.display = 'flex';
   document.body.classList.add('modal-open');
   invRender();
+  // 以前存单时还没建的新货，打开时马上建好（同名的直接用回，不重复建）
+  const need = INV.lines.some(l => (l.mode === 'new' && invNewFormReady(l.newItem || {})) || (l.mode === 'set' && (l.set || []).some(c => c.newItem && invNewFormReady(c.newItem))));
+  if(need && !INV_DRY && navigator.onLine !== false) { await invBuildPendingNew(); invRender(); }
 }
 // ── 🔗 配对记录：随时看、改、删记住的配对（不用打开发票）──
 const AM = { rows: [], sup: '', q: '', edit: null, eq: '' };
