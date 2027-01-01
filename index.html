@@ -15568,8 +15568,8 @@ function invReviewHtml(supOpts) {
   }
   const mv = invMoves(), pcs = mv.reduce((s2, m) => s2 + m.qty, 0);
   const nNew = INV.lines.filter(l => l.mode === 'new' && invNewReady(l)).length;
-  const what = `${mv.length + nNew} 样货`;
-  const goTxt = INV.busy ? (INV.busyTxt || '⏳ 入库中…') : INV_DRY ? (todo ? `👀 试按确认（先记下做好的，还有 ${todo} 行）` : `👀 试按确认 · ${what}`) : todo ? `✅ 先入做好的 ${what}（还有 ${todo} 行之后做）` : `✅ 确认入库 · ${what}`;
+  const what = `共 ${mv.length + nNew} 样货`;
+  const goTxt = INV.busy ? (INV.busyTxt || '⏳ 入库中…') : INV_DRY ? (todo ? `👀 试按确认（先记下做好的，还有 ${todo} 行）` : `👀 试按确认 · ${what}`) : todo ? `✅ 先入配好的 ${nOk} 行（${what}）· 还有 ${todo} 行之后做` : `✅ 确认入库 ${nOk} 行（${what}）`;
   const goOff = INV.busy || (!INV_DRY && !mv.length && !nNew && !INV.lines.some(l => invIssue(l) === 'later'));
   return `
     <div style="padding:12px 14px;border-bottom:1px solid var(--border)">${head}</div>
