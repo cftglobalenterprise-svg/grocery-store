@@ -783,7 +783,7 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
         <span class="nav-icon">📒</span> 欠款
       </button>
       <button class="nav-btn" id="navbtn-payroll" onclick="posSwitchTab('payroll')" style="display:none">
-        <span class="nav-icon">💼</span> 员工薪资
+        <span class="nav-icon">💼</span> 员工薪资<span id="epf-dot" title="这个月的 EPF 还没按已交" style="display:none;width:8px;height:8px;border-radius:50%;background:#ef4444;margin-left:6px;vertical-align:middle"></span>
       </button>
       <button class="nav-btn" id="navbtn-lhdn" onclick="_lhdnAssetsOnly=false;posSwitchTab('lhdn')" style="display:none">
         <span class="nav-icon">🗂️</span> 税务 LHDN
@@ -1328,6 +1328,7 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
             <div style="font-size:12px;color:var(--text3);margin-top:3px">月薪 · OT · EPF/SOCSO/EIS · 年假病假 · Bonus · 薪资单 PDF</div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn" style="font-weight:600" onclick="epfOpen()">📮 EPF 提醒</button>
             <button class="btn" style="background:#fef3c7;border-color:#fde68a;color:#92400e;font-weight:600" onclick="posSwitchTab('holidays')">🎉 公众假期 / 日历备忘录</button>
             <input type="month" id="payroll-month" style="padding:6px 10px;font-size:13px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif" onchange="renderPayrollPage()">
             <button class="btn btn-success" onclick="openAddEmployeeModal()">+ 新增员工</button>
@@ -2068,6 +2069,31 @@ body.hq-mode .collapse-card.hq-only { display: block !important; }
       <button class="btn" style="margin:0;color:#b91c1c" onclick="notesDelete()">🗑 删除</button>
       <button class="btn" style="margin:0;background:var(--blue);border-color:var(--blue);color:#fff;flex:1;font-weight:700" onclick="notesClose()">完成</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="epf-modal" style="z-index:1255">
+  <div class="modal" style="max-width:380px;overflow-y:auto">
+    <div id="epf-testbar" style="display:none;font-size:12px;background:#fef3c7;color:#92400e;border-radius:8px;padding:6px 10px;margin-bottom:8px">🧪 测试版：不管几号都会跳。按「已交 / 明天再提醒」不会记下来，正式的 3 号提醒照常。</div>
+    <div style="text-align:center">
+      <div style="font-size:40px;margin-bottom:2px">📮</div>
+      <div id="epf-title" style="font-size:18px;font-weight:800;margin-bottom:4px">这个月的 EPF 要交了</div>
+      <div id="epf-info" style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:12px">员工的 EPF 和你自己的 EPF，都要交。</div>
+    </div>
+    <div style="background:var(--bg2,#f5f5f4);border-radius:10px;padding:10px;margin-bottom:10px">
+      <div style="font-size:12px;color:var(--text3);margin-bottom:4px">雇主 EPF 号码（No. Majikan）</div>
+      <div style="display:flex;gap:6px">
+        <input id="epf-no" inputmode="text" autocomplete="off" placeholder="填一次就会记住" style="flex:1;min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:8px;font-size:16px;font-weight:700;letter-spacing:.5px;background:var(--surface)">
+        <button class="btn" style="margin:0;padding:8px 10px" onclick="epfCopyNo()">📋 复制</button>
+      </div>
+      <button class="btn btn-block" style="margin:6px 0 0;font-size:13px" onclick="epfSaveNo()">💾 保存号码</button>
+      <div id="epf-no-msg" style="font-size:12px;min-height:16px;margin-top:4px;line-height:1.5"></div>
+    </div>
+    <a href="https://secure.kwsp.gov.my/employer/employer/login" target="_blank" rel="noopener" class="btn btn-block" style="display:block;text-decoration:none;text-align:center;margin:0 0 8px;padding:11px;font-size:15px;font-weight:700;background:#e0f2fe;border-color:#bae6fd;color:#075985">🏛 EPF 雇主网站（i-Akaun Majikan）<div style="font-size:11px;font-weight:400;color:#0369a1;margin-top:2px;word-break:break-all">secure.kwsp.gov.my/employer/employer/login</div></a>
+    <a href="https://www.maybank2u.com.my/home/m2u/common/login.do" target="_blank" rel="noopener" class="btn btn-block" style="display:block;text-decoration:none;text-align:center;margin:0 0 12px;padding:11px;font-size:15px;font-weight:700;background:#fef9c3;border-color:#fde047;color:#713f12">🏦 Maybank2u 过账<div style="font-size:11px;font-weight:400;color:#854d0e;margin-top:2px;word-break:break-all">www.maybank2u.com.my</div></a>
+    <div id="epf-notable" style="display:none;font-size:11px;color:#92400e;margin-bottom:8px;line-height:1.5">资料库还没开 pos_settings 表：号码和「已交」先存在这台机，开了以后会自己同步。</div>
+    <button class="btn btn-success btn-block" style="margin:0 0 8px;font-size:15px;padding:12px" onclick="epfPaid()">✅ 已交</button>
+    <button class="btn btn-block" style="margin:0" onclick="epfSnooze()">明天再提醒</button>
   </div>
 </div>
 
@@ -11436,6 +11462,7 @@ function applyRolePermissions(role) {
     const bundleBtn = document.getElementById('btn-bundle');
     if(bundleBtn) bundleBtn.style.display = '';
     document.body.classList.add('hq-mode');
+    setTimeout(epfCheck, 2500);
     // HQ: hide clock nav (not needed)
     ['navbtn-clock','nav-divider-clock'].forEach(id => { const el = document.getElementById(id); if(el) el.style.display = 'none'; });
     // Start on HQ dashboard
@@ -19523,6 +19550,178 @@ function bkNagGo() {
 setInterval(bkNagCheck, 60 * 1000);
 setTimeout(bkNagCheck, 5000);
 
+
+// ── 每月 3 号 EPF 提醒（只有总部登入会跳）──
+// 存在 Supabase 表 pos_settings（key/value）：epf_employer_no = 雇主 EPF 号码；epf_paid_YYYY-MM = 这个月按了「已交」的时间。
+// 表还没开的话，先存在这台手机/电脑（localStorage），开了以后会自己上传。
+// 测试：网址加 ?epftest=1 → 不管几号都会跳；测试时按「已交 / 明天再提醒」不会记下来，正式的 3 号提醒照常。
+const EPF_DAY = 3;
+const EPF_LS = 'pos_epf_v1';   // { employerNo, paid:{ 'YYYY-MM': iso }, snoozeDay, pending:{ key: value } }
+const EPF_TEST = /[?&]epftest=1\b/.test(location.search);
+const EPF_URL_KWSP = 'https://secure.kwsp.gov.my/employer/employer/login';
+const EPF_URL_M2U = 'https://www.maybank2u.com.my/home/m2u/common/login.do';
+let _epfLoaded = false, _epfNoTable = false, _epfTestSnoozed = false;
+function epfState() { try { const o = JSON.parse(localStorage.getItem(EPF_LS) || '{}') || {}; o.paid = o.paid || {}; o.pending = o.pending || {}; return o; } catch(e) { return { paid: {}, pending: {} }; } }
+function epfSaveState(o) { try { localStorage.setItem(EPF_LS, JSON.stringify(o)); } catch(e) {} }
+function epfMonthKey(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function epfIsHQ() {
+  const b = document.getElementById('navbtn-payroll');
+  return !!b && b.style.display !== 'none' && !_branchRole;
+}
+function epfDueNow() {
+  const now = new Date();
+  if(EPF_TEST) return true;
+  if(now.getDate() < EPF_DAY) return false;
+  return !epfState().paid[epfMonthKey(now)];
+}
+// 读一次云端的设定（每次打开 POS 只读一次，很小）
+async function epfLoad() {
+  if(_epfLoaded) return;
+  _epfLoaded = true;
+  try {
+    const { data, error } = await sb.from('pos_settings').select('key,value').like('key', 'epf_%');
+    if(error) throw error;
+    _epfNoTable = false;
+    const st = epfState();
+    (data || []).forEach(r => {
+      if(r.key === 'epf_employer_no') { if(!('epf_employer_no' in st.pending)) st.employerNo = r.value || ''; }
+      else if(r.key.indexOf('epf_paid_') === 0) st.paid[r.key.slice(9)] = r.value;
+    });
+    epfSaveState(st);
+    await epfFlush();
+  } catch(e) {
+    const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || e);
+    if(/does not exist|PGRST205|42P01|Could not find the table/i.test(m)) _epfNoTable = true;
+    else _epfLoaded = false;   // 网络问题：下次再试
+    console.warn('[EPF] 读设定失败', m);
+  }
+}
+async function epfFlush() {
+  const st = epfState();
+  const keys = Object.keys(st.pending);
+  if(!keys.length) return true;
+  try {
+    const rows = keys.map(k => ({ key: k, value: st.pending[k], updated_at: new Date().toISOString() }));
+    const { error } = await sb.from('pos_settings').upsert(rows, { onConflict: 'key' });
+    if(error) throw error;
+    const st2 = epfState();
+    keys.forEach(k => { if(st2.pending[k] === st.pending[k]) delete st2.pending[k]; });
+    epfSaveState(st2);
+    _epfNoTable = false;
+    return true;
+  } catch(e) {
+    const m = String((e && ((e.code || '') + ' ' + (e.message || ''))) || e);
+    if(/does not exist|PGRST205|42P01|Could not find the table/i.test(m)) _epfNoTable = true;
+    console.warn('[EPF] 上传失败，先存在这台机', m);
+    return false;
+  }
+}
+function epfSet(key, value) {
+  const st = epfState();
+  st.pending[key] = value;
+  if(key === 'epf_employer_no') st.employerNo = value;
+  else if(key.indexOf('epf_paid_') === 0) st.paid[key.slice(9)] = value;
+  epfSaveState(st);
+  return epfFlush();
+}
+function epfBadge() {
+  const dot = document.getElementById('epf-dot'); if(!dot) return;
+  dot.style.display = (epfIsHQ() && epfDueNow()) ? 'inline-block' : 'none';
+}
+function epfRender() {
+  const now = new Date();
+  const st = epfState();
+  const t = document.getElementById('epf-title');
+  if(t) t.textContent = (now.getMonth() + 1) + ' 月的 EPF 要交了';
+  const inp = document.getElementById('epf-no');
+  if(inp && document.activeElement !== inp) inp.value = st.employerNo || '';
+  const paid = st.paid[epfMonthKey(now)];
+  const info = document.getElementById('epf-info');
+  if(info) info.innerHTML = paid
+    ? '✅ 这个月已经按了「已交」（' + gEsc(new Date(paid).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })) + '）。'
+    : '员工的 EPF 和你自己的 EPF，都要交。最迟每月 15 号。';
+  const tb = document.getElementById('epf-testbar');
+  if(tb) tb.style.display = EPF_TEST ? '' : 'none';
+  const nt = document.getElementById('epf-notable');
+  if(nt) nt.style.display = _epfNoTable ? '' : 'none';
+  epfNoMsg('');
+}
+function epfNoMsg(html, kind) {
+  const el = document.getElementById('epf-no-msg'); if(!el) return;
+  el.style.color = { ok: '#166534', warn: '#92400e', err: '#b91c1c' }[kind] || 'var(--text3)';
+  el.innerHTML = html;
+}
+async function epfOpen() {
+  const m = document.getElementById('epf-modal'); if(!m) return;
+  epfRender();
+  m.classList.add('open');
+  if(!_epfLoaded) { await epfLoad(); epfRender(); epfBadge(); }
+}
+function epfToast(msg) {
+  const t = document.getElementById('pos-toast'); if(!t) return;
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(epfToast._t); epfToast._t = setTimeout(() => t.classList.remove('show'), 4000);
+}
+// 总部登入后会叫一次；之后每分钟检查一次
+async function epfCheck() {
+  if(!epfIsHQ()) return;
+  if(!_epfLoaded) await epfLoad();
+  if(!epfIsHQ()) return;
+  epfBadge();
+  if(!epfDueNow()) return;
+  const today = new Date().toDateString();
+  if(EPF_TEST) { if(_epfTestSnoozed) return; }
+  else if(epfState().snoozeDay === today) return;   // 今天按了「明天再提醒」
+  const m = document.getElementById('epf-modal');
+  if(!m || m.classList.contains('open')) return;
+  if(document.querySelector('.modal-overlay.open')) return;   // 别的窗口开着，等一下再跳
+  epfRender();
+  m.classList.add('open');
+}
+async function epfPaid() {
+  const m = document.getElementById('epf-modal');
+  if(EPF_TEST) {
+    _epfTestSnoozed = true;
+    m.classList.remove('open');
+    epfToast('测试版：正式版按「已交」后，这个月就不会再跳，红点也会消失');
+    return;
+  }
+  const ok = await epfSet('epf_paid_' + epfMonthKey(), new Date().toISOString());
+  m.classList.remove('open');
+  epfBadge();
+  epfToast(ok ? '✅ 记下了，这个月不会再提醒' : '✅ 记在这台机了，连上网会同步');
+}
+function epfSnooze() {
+  const m = document.getElementById('epf-modal');
+  if(EPF_TEST) {
+    _epfTestSnoozed = true;
+    m.classList.remove('open');
+    epfToast('测试版：正式版按「明天再提醒」后，今天不会再跳，明天打开 POS 会再跳');
+    return;
+  }
+  const st = epfState(); st.snoozeDay = new Date().toDateString(); epfSaveState(st);
+  m.classList.remove('open');
+  epfBadge();
+}
+async function epfSaveNo() {
+  const inp = document.getElementById('epf-no'); if(!inp) return;
+  const v = inp.value.trim();
+  epfNoMsg('正在保存…');
+  const ok = await epfSet('epf_employer_no', v);
+  if(ok) epfNoMsg('✅ 存好了，手机和电脑都会看到', 'ok');
+  else if(_epfNoTable) epfNoMsg('已存在这台机。资料库还没开 pos_settings 表，开了以后会自己上传。', 'warn');
+  else epfNoMsg('已存在这台机，连上网会自己上传。', 'warn');
+}
+async function epfCopyNo() {
+  const v = (document.getElementById('epf-no') || {}).value || '';
+  if(!v.trim()) { epfNoMsg('还没填号码', 'warn'); return; }
+  try { await navigator.clipboard.writeText(v.trim()); epfNoMsg('📋 复制好了，去 EPF 网站贴上', 'ok'); }
+  catch(e) { const i = document.getElementById('epf-no'); i.focus(); i.select(); epfNoMsg('请长按号码复制', 'warn'); }
+}
+setInterval(epfCheck, 60 * 1000);
+setTimeout(epfCheck, 6000);
+setInterval(() => { if(epfIsHQ() && Object.keys(epfState().pending).length) epfFlush(); }, 60 * 1000);
+window.addEventListener('online', () => { if(epfIsHQ()) epfFlush(); });
 
 </script>
 </body>
