@@ -15244,7 +15244,7 @@ function invAutoRatio(l, it) {
   const pack = Math.max(1, +it.pack_size || 1);
   l.ratioSrc = ''; l.ratioWarn = '';
   if(pack <= 1) { l.ratio = 1; return; }
-  const cost = +it.cost_price || 0, price = +l.price || 0;
+  const cost = +it.cost_price || 0, price = invUnitPrice(l);
   if(cost > 0 && price > 0) {
     const dPack = Math.abs(price / pack - cost) / cost, dOne = Math.abs(price - cost) / cost;
     if(dOne < dPack) { l.ratio = 1; l.ratioSrc = 'cost1'; l.ratioWarn = `库存设定每包 ${pack} 个，但单价 ${lFmt(price)} 跟你的成本价 ${lFmt(cost)} 比较接近，所以先不乘，请看一下`; return; }
@@ -15270,7 +15270,7 @@ function invLineState(l) {
 function invPackDoubt(l) {
   if(l.ratioWarn) return l.ratioWarn;
   const it = l.item && invFind(l.item.tbl, l.item.id);
-  const cost = it ? +it.cost_price || 0 : 0, price = +l.price || 0, r = +l.ratio || 1;
+  const cost = it ? +it.cost_price || 0 : 0, price = invUnitPrice(l), r = +l.ratio || 1;
   if(cost > 0 && price > 0 && Math.abs(price / r - cost) / cost > 0.25) return `每个进价 ${lFmt(price / r)}，你的成本价 ${lFmt(cost)}，差很多`;
   return '';
 }
@@ -15278,14 +15278,21 @@ function invPackDoubt(l) {
 function invSetCompReady(c) { if(c.newItem) { const n = c.newItem; return !!(String(n.name || '').trim() && String(n.newCat ? n.newCatName || '' : n.category || '').trim() && +n.sell > 0); } return !!invFind(c.tbl, c.id); }
 function invSetReady(l) { return (l.set || []).length >= 1 && invTotalQty(l) > 0 && l.set.every(c => +c.n > 0 && invSetCompReady(c)); }
 function invNewReady(l) { const n = l.newItem || {}; return !!(String(n.name || '').trim() && String(n.newCat ? n.newCatName || '' : n.category || '').trim() && +n.sell > 0 && invTotalQty(l) > 0); }
+// 没写价钱 / 单价 0 的行：你自己选「送的」（不算成本）或「填价钱」（当成本）
+function invZeroPrice(l) { return !!l.noPrice || !(+l.price > 0 || +l.amount > 0); }
+function invUnitPrice(l) { if(l.priceEdited && +l.priceEdit >= 0 && !invZeroPrice(l)) return +l.priceEdit; return l.freeChoice === 'price' && +l.userPrice > 0 ? +l.userPrice : l.freeChoice === 'free' ? 0 : +l.price || 0; }
 function invIssue(l) {
+  const x = invIssue0(l);
+  if(x === 'ok' && l.mode !== 'skip' && l.mode !== 'new' && invZeroPrice(l) && !(l.freeChoice === 'free' || (l.freeChoice === 'price' && +l.userPrice > 0))) return 'noprice';
+  return x;
+}
+function invIssue0(l) {
   if(l.mode === 'skip') return 'ok';
   if(l.mode === 'new') return invNewReady(l) ? 'ok' : 'bad';
   if(l.mode === 'mix') { const s = invLineState(l); return s === 'bad' ? 'bad' : s === 'later' ? 'later' : 'ok'; }
   if(l.mode === 'set') return invLineState(l) === 'ok' ? 'ok' : 'bad';
   if(!l.item || !(invTotalQty(l) > 0)) return 'bad';
   if(l.ok || l.aliasHit) return 'ok';
-  if(l.noPrice) return 'noprice';
   if(invPackDoubt(l)) return 'pack';
   if(l.conf === 'guess') return 'guess';
   return 'ok';
@@ -15437,7 +15444,7 @@ async function invRematch() {
   invRender();
 }
 // ── 边做边存：每改一下就存在这台设备，停电、关掉、刷新后重开同一张单，接着做 ──
-const INV_DRAFT_FIELDS = ['mode', 'item', 'ok', 'conf', 'ratio', 'ratioEdited', 'ratioSrc', 'ratioWarn', 'mix', 'set', 'mixLater', 'newItem', 'touched', 'skipBulk', 'qty', 'aliasHit', 'costUpd', 'newSell'];
+const INV_DRAFT_FIELDS = ['mode', 'item', 'ok', 'conf', 'ratio', 'ratioEdited', 'ratioSrc', 'ratioWarn', 'mix', 'set', 'mixLater', 'newItem', 'touched', 'skipBulk', 'qty', 'aliasHit', 'costUpd', 'newSell', 'freeChoice', 'userPrice', 'priceEdited', 'priceEdit'];
 function invDraftKey() {
   if(!INV.lines.length) return '';
   if(INV.split) return 'invDraft:split:' + INV.split.inv.id + '|' + INV.lines.length; // 继续处理也边做边存
@@ -15552,7 +15559,7 @@ const INV_GROUPS = [
   { k: 'bad', t: '🔴 没配到货', d: '点一下选货，或设成「不入库」' },
   { k: 'pack', t: '📦 每包数量要看一下', d: '单价跟你的成本价对不上，可能要乘每包几个' },
   { k: 'guess', t: '🟡 猜的，对一下', d: '名字不完全一样，我猜是这样货' },
-  { k: 'noprice', t: '🎁 没写价钱的', d: '赠品、样品或送的货，要入库就点 ✓' },
+  { k: 'noprice', t: '🎁 没有价钱的', d: '点 ✓ 当送的（照样入库，不算成本）；要填价钱就点进去' },
   { k: 'later', t: '📦 等拆箱再分', d: '' },
 ];
 function invReviewHtml(supOpts) {
@@ -15580,7 +15587,7 @@ function invReviewHtml(supOpts) {
     for(const g of INV_GROUPS) {
       const idx = iss.map((x, i) => x === g.k ? i : -1).filter(i => i >= 0);
       if(!idx.length) continue;
-      const allOk = (g.k === 'guess' || g.k === 'noprice' || g.k === 'pack') ? `<button class="btn" style="font-size:12px;padding:5px 12px;background:var(--green);border-color:var(--green);color:#fff" onclick="invGroupOk('${g.k}')">这 ${idx.length} 行都对</button>` : '';
+      const allOk = (g.k === 'guess' || g.k === 'noprice' || g.k === 'pack') ? `<button class="btn" style="font-size:12px;padding:5px 12px;background:var(--green);border-color:var(--green);color:#fff" onclick="invGroupOk('${g.k}')">${g.k === 'noprice' ? `这 ${idx.length} 行都当送的` : `这 ${idx.length} 行都对`}</button>` : '';
       const allSkip = g.k === 'bad' ? `<button class="btn" style="font-size:12px;padding:5px 12px" onclick="invGroupSkip()">先都不入库</button>` : '';
       list += `<div style="margin:12px 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:150px"><div style="font-size:14px;font-weight:700">${g.t}（${idx.length}）</div>${g.d ? `<div style="font-size:11px;color:var(--text3)">${g.d}</div>` : ''}</div>${allOk}${allSkip}</div>
         <div style="border:1px solid var(--border);border-radius:var(--radius-xs);overflow:hidden;background:var(--surface)">${idx.map(i => invRowHtml(i, g.k)).join('')}</div>`;
@@ -15647,7 +15654,8 @@ function invRowHtml(i, k) {
   else if(l.mode === 'set') what = (l.set || []).length ? '🧩 一套：' + l.set.map(c => (c.newItem ? '➕' + gEsc(c.newItem.name || '新货') : (() => { const x = invFind(c.tbl, c.id); return x ? gEsc(x.name) : '?'; })()) + ' ×' + (invTotalQty(l) * (+c.n || 0))).join('，') : '<span style="color:var(--red)">一套：还没选零件</span>';
   else if(l.mode === 'mix') what = l.mixLater ? '<span style="color:var(--amber)">等拆箱再分</span>' : (l.mix.map(m => { const x = invFind(m.tbl, m.id); return (x ? gEsc(x.name) : '?') + ' ×' + (m.n || 0); }).join('，') || '<span style="color:var(--red)">选口味</span>');
   else what = it ? `→ ${gEsc(it.name)}` : '<span style="color:var(--red)">没配到，点这里选货</span>';
-  const qty = l.mode === 'skip' ? '' : `${l.qty}${l.uom ? ' ' + gEsc(l.uom) : ''}${+l.ratio !== 1 ? ' × ' + l.ratio : ''} = <b>${invTotalQty(l)}</b> 个`;
+  const qty = (l.mode === 'skip' ? '' : `${l.qty}${l.uom ? ' ' + gEsc(l.uom) : ''}${+l.ratio !== 1 ? ' × ' + l.ratio : ''} = <b>${invTotalQty(l)}</b> 个`)
+    + (invZeroPrice(l) && l.mode !== 'skip' && l.mode !== 'new' ? (l.freeChoice === 'free' ? ' · 🎁 送的' : l.freeChoice === 'price' && +l.userPrice > 0 ? ` · 💲 ${lFmt(l.userPrice)}` : ' · <span style="color:var(--amber)">没价钱，还没选</span>') : '');
   const cd = invCostDiff(l);
   const why = (k === 'pack' ? `<div style="font-size:11px;color:var(--amber)">${gEsc(invPackDoubt(l))}</div>` : '')
     + (cd ? `<div style="font-size:11px;color:var(--blue)">💲 成本 ${lFmt(cd.oc)} → ${lFmt(cd.nc)}${l.costUpd ? '（会更新）' : ''}${l.newSell !== '' && l.newSell != null && +l.newSell > 0 ? ` · 卖价改成 ${lFmt(l.newSell)}` : ''}</div>` : '');
@@ -15664,6 +15672,9 @@ function invRowHtml(i, k) {
 function invNewCost(l) {
   const q = invTotalQty(l);
   if(!(q > 0)) return 0;
+  if(l.priceEdited && !invZeroPrice(l)) return Math.round((+l.priceEdit || 0) / (+l.ratio || 1) * 100) / 100;
+  if(l.freeChoice === 'free') return 0;
+  if(l.freeChoice === 'price' && +l.userPrice > 0) return Math.round(+l.userPrice / (+l.ratio || 1) * 100) / 100;
   const v = +l.amount > 0 ? +l.amount / q : (+l.price > 0 ? +l.price / (+l.ratio || 1) : 0);
   return Math.round(v * 100) / 100;
 }
@@ -15741,7 +15752,7 @@ async function invCreateItem(n, cost) {
   if(!invFind(tbl, rec.id)) { try { (items || []).push({ ...rec, _table: tbl }); } catch(e) {} }
   return { tbl, id: String(rec.id) };
 }
-function invNewLineCost(l) { const n = l.newItem || {}; return n.cost !== '' && n.cost != null ? +n.cost || 0 : (+l.price > 0 ? Math.round(+l.price / (+l.ratio || 1) * 100) / 100 : 0); }
+function invNewLineCost(l) { const n = l.newItem || {}; return n.cost !== '' && n.cost != null ? +n.cost || 0 : (invUnitPrice(l) > 0 ? Math.round(invUnitPrice(l) / (+l.ratio || 1) * 100) / 100 : 0); }
 function invNewFormReady(n) { return !!(String(n.name || '').trim() && String(n.newCat ? n.newCatName || '' : n.category || '').trim() && +n.sell > 0); }
 async function invBuildLine(i, quiet) {
   const l = INV.lines[i]; if(!l || l.mode !== 'new' || INV_DRY) return true;
@@ -15808,7 +15819,7 @@ function invCloseLine(rerender) {
   INV.popLine = null;
   if(rerender) { const sc = document.getElementById('inv-list'); const top = sc ? sc.scrollTop : 0; invRender(); const sc2 = document.getElementById('inv-list'); if(sc2) sc2.scrollTop = top; }
 }
-function invGroupOk(k) { INV.lines.forEach(l => { if(invIssue(l) === k) { l.ok = true; l.touched = true; } }); invRender(); }
+function invGroupOk(k) { INV.lines.forEach(l => { if(invIssue(l) === k) { l.ok = true; l.touched = true; if(k === 'noprice' && !l.freeChoice) l.freeChoice = 'free'; } }); invRender(); }
 function invGroupSkip() { INV.lines.forEach(l => { if(invIssue(l) === 'bad') { l.mode = 'skip'; l.skipBulk = true; } }); invRender(); }
 function invOpenHead() {
   const h = INV.head;
@@ -15863,7 +15874,9 @@ function invLineHtml(l, i) {
         <div style="flex:1;min-width:0">
           <div style="font-size:13px;font-weight:700;word-break:break-word">${gEsc(l.desc)}${l.code ? ` <span style="font-size:11px;font-weight:400;color:var(--text3);font-family:'DM Mono',monospace">${gEsc(l.code)}</span>` : ''}</div>
           ${l.extra ? `<div style="font-size:11px;color:var(--text3);word-break:break-word">${gEsc(l.extra)}</div>` : ''}
-          <div style="font-size:11px;color:var(--text3);margin-top:2px">单价 ${lFmt(l.price)}${l.disc ? ' · 折扣 ' + lFmt(l.disc) : ''} · 金额 ${lFmt(l.amount)}</div>
+          ${invZeroPrice(l) ? `<div style="font-size:11px;color:var(--text3);margin-top:2px">单子上没有价钱</div>` : `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--text3);margin-top:4px">
+            单价 RM <input type="number" step="0.01" min="0" inputmode="decimal" value="${l.priceEdited ? l.priceEdit : +l.price}" oninput="invPriceEdit(${i},this.value)" style="${INV_INP};width:86px;font-size:16px;text-align:center">
+            <span id="inv-pricenote-${i}">${invPriceNote(l)}</span>${l.disc ? ' · 折扣 ' + lFmt(l.disc) : ''}</div>`}
         </div>
       </div>
       ${l.mode === 'skip' ? '' : `
@@ -15873,20 +15886,49 @@ function invLineHtml(l, i) {
         <input type="number" min="1" step="any" inputmode="decimal" value="${l.ratio}" title="供应商 1 个单位 = 你几个" oninput="invSetNum(${i},'ratio',this.value)" style="${INV_INP};width:60px;text-align:center;${(+l.ratio === 1 && /CTN|CARTON|BOX|BX|PKT|PACK|PK|DOZ|DOZEN|DZ|BDL|CS|CASE/.test(l.uom) && !l.aliasHit) ? 'border-color:var(--amber)' : ''}">
         <span>= <b id="inv-tot-${i}" style="color:var(--green);font-size:14px">${total}</b> 个</span>
       </div>${invRatioNote(l)}`}
-      ${match}${invCostHtml(l, i)}
+      ${invFreeHtml(l, i)}${match}<div id="inv-cost-${i}">${invCostHtml(l, i)}</div>
       <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)">
         <div style="font-size:11px;color:var(--text3);margin-bottom:4px">这一行是：</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${modeBtn('one', '一样货（平常）')}${modeBtn('mix', '一行包几种口味')}${modeBtn('set', '一套（几样货）')}${modeBtn('skip', '这行不入库')}${modeBtn('new', '新增货品')}</div>
       </div>
     </div>`;
 }
+function invFreeHtml(l, i) {
+  if(!invZeroPrice(l) || l.mode === 'skip' || l.mode === 'new') return '';
+  const b = (v, t) => `<button class="btn" style="flex:1;font-size:14px;padding:10px 6px;font-weight:700;${l.freeChoice === v ? 'background:var(--text);color:var(--bg);border-color:var(--text)' : ''}" onclick="invFreeSet(${i},'${v}')">${t}</button>`;
+  return `<div style="border:2px solid var(--amber);border-radius:var(--radius-xs);padding:10px;margin:6px 0 8px">
+    <div style="font-size:13px;font-weight:700;margin-bottom:6px">🎁 这一行单子上没有价钱，你要怎样算？</div>
+    <div style="display:flex;gap:6px">${b('free', '🎁 送的')}${b('price', '💲 填价钱')}</div>
+    ${l.freeChoice === 'free' ? '<div style="font-size:12px;color:var(--text2);margin-top:6px">照样入库，不算成本，原本的成本价不会改。</div>' : ''}
+    ${l.freeChoice === 'price' ? `<div style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px">单价 RM（每 ${gEsc(l.uom || '单位')}）
+      <input type="number" step="0.01" min="0" inputmode="decimal" value="${l.userPrice || ''}" oninput="invFreePrice(${i},this.value)" style="${INV_INP};width:90px;font-size:16px;text-align:center"></div>
+      <div id="inv-freeinfo-${i}" style="font-size:12px;color:var(--text2);margin-top:4px">${invFreeInfo(l)}</div>` : ''}
+    ${l.freeChoice ? '' : '<div style="font-size:12px;color:var(--amber);margin-top:6px">选好才会入库</div>'}
+  </div>`;
+}
+function invPriceNote(l) {
+  if(!l.priceEdited) return `金额 ${lFmt(l.amount)}`;
+  return `<b style="color:var(--blue)">已手改</b>（单子上 ${lFmt(l.price)}）· 金额 ${lFmt((+l.priceEdit || 0) * (+l.qty || 0))} <a href="#" onclick="invPriceReset(${INV.lines.indexOf(l)});return false" style="color:var(--text3)">改回</a>`;
+}
+function invPriceEdit(i, v) {
+  const l = INV.lines[i]; l.touched = true;
+  if(v === '' || Math.abs(+v - (+l.price || 0)) < 0.005) { l.priceEdited = false; l.priceEdit = ''; l.costUpd = false; }
+  else { l.priceEdited = true; l.priceEdit = +v; l.costUpd = !!invCostDiff(l); }
+  const n = document.getElementById('inv-pricenote-' + i); if(n) n.innerHTML = invPriceNote(l);
+  const c = document.getElementById('inv-cost-' + i); if(c) c.innerHTML = invCostHtml(l, i);
+  invRefreshFoot(); invRenderStatsSoon();
+}
+function invPriceReset(i) { const l = INV.lines[i]; l.priceEdited = false; l.priceEdit = ''; l.costUpd = false; invRerenderLine(i); invRenderStatsSoon(); }
+function invFreeInfo(l) { return +l.userPrice > 0 ? `每个成本 ${lFmt(+l.userPrice / (+l.ratio || 1))}，入库时会当成这样货的成本价` : '填了价钱才会入库'; }
+function invFreeSet(i, v) { const l = INV.lines[i]; l.freeChoice = v; l.touched = true; if(v === 'free') l.costUpd = false; if(v === 'price' && +l.userPrice > 0) l.costUpd = true; invRerenderLine(i); invRenderStatsSoon(); if(v === 'price') setTimeout(() => { const el = document.querySelector('#inv-line-' + i + ' input[oninput^="invFreePrice"]'); if(el) el.focus(); }, 30); }
+function invFreePrice(i, v) { const l = INV.lines[i]; l.userPrice = v === '' ? '' : +v; l.costUpd = +l.userPrice > 0; l.touched = true; const f = document.getElementById('inv-freeinfo-' + i); if(f) f.textContent = invFreeInfo(l); invRefreshFoot(); invRenderStatsSoon(); }
 function invRatioNote(l) {
   const it = l.mode === 'one' && l.item ? invFind(l.item.tbl, l.item.id) : null;
   const bits = [];
   if(l.ratioSrc === 'pack') bits.push(`📦 按库存设定每包 ${l.ratio} 个`);
   if(l.aliasHit && +l.ratio > 1) bits.push(`📦 记住的：1 ${gEsc(l.uom || '单位')} = ${l.ratio} 个`);
-  if(it && +l.price > 0 && +l.ratio > 0) {
-    const per = +l.price / +l.ratio, cost = +it.cost_price || 0;
+  if(it && invUnitPrice(l) > 0 && +l.ratio > 0) {
+    const per = invUnitPrice(l) / +l.ratio, cost = +it.cost_price || 0;
     let t = `每个进价 ${lFmt(per)}`;
     if(cost > 0) { t += `，你的成本价 ${lFmt(cost)}`; if(Math.abs(per - cost) / cost > 0.25) t = `<span style="color:var(--amber)">⚠ ${t}，差很多，看看每包数量对不对</span>`; }
     bits.push(t);
@@ -15936,7 +15978,7 @@ function invRefreshFoot() {
 function invSearch(i, kind, v) { INV.lines[i].q = v; const r = document.getElementById('inv-res-' + i); if(r) r.innerHTML = invResultsHtml(i, kind, v); }
 function invTogglePick(i) { const l = INV.lines[i]; l.pick = !l.pick; l.q = ''; invRerenderLine(i); setTimeout(() => document.getElementById('inv-q-' + i)?.focus(), 30); }
 function invChoose(i, tbl, id) { const l = INV.lines[i]; l.item = { tbl, id: String(id) }; l.ok = true; l.conf = 'sure'; l.pick = false; l.q = ''; l.aliasHit = false; if(l.mode === 'skip') l.mode = 'one'; invAutoRatio(l, invFind(tbl, id)); invRerenderLine(i); invRenderStatsSoon(); }
-function invGuessOk(i) { INV.lines[i].ok = true; INV.lines[i].touched = true; if(INV.popLine === i) { invCloseLine(true); return; } if(document.getElementById('inv-line-' + i)) { invRerenderLine(i); invRenderStatsSoon(); } else invCloseLine(true); }
+function invGuessOk(i) { const _l = INV.lines[i]; if(invIssue(_l) === 'noprice' && _l.ok) _l.freeChoice = 'free'; _l.ok = true; _l.touched = true; if(INV.popLine === i) { invCloseLine(true); return; } if(document.getElementById('inv-line-' + i)) { invRerenderLine(i); invRenderStatsSoon(); } else invCloseLine(true); }
 function invAllGuessOk() { INV.lines.forEach(l => { if(invIssue(l) === 'guess') { l.ok = true; l.touched = true; } }); invRender(); }
 function invSetMode(i, m) {
   const l = INV.lines[i]; l.mode = m; l.q = ''; l.pick = false; l.skipBulk = false;
@@ -15996,7 +16038,7 @@ function invSetNewHtml(c, i, k) {
 function invSetNewCost(l, k) {
   const c = l.set[k]; if(!c || !c.newItem) return 0;
   if(c.newItem.cost !== '' && c.newItem.cost != null) return +c.newItem.cost || 0;
-  const per = (+l.price || 0) / (+l.ratio || 1); if(!(per > 0)) return 0;
+  const per = invUnitPrice(l) / (+l.ratio || 1); if(!(per > 0)) return 0;
   const sellOf = x => x.newItem ? (+x.newItem.sell || 0) : (() => { const it = invFind(x.tbl, x.id); return it ? +it.price || 0 : 0; })();
   const tot = l.set.reduce((a, x) => a + sellOf(x) * (+x.n || 1), 0);
   const share = tot > 0 ? sellOf(c) / tot : 1 / l.set.reduce((a, x) => a + (+x.n || 1), 0);
@@ -16029,7 +16071,7 @@ function invMoves() {
   const out = [];
   for(const l of INV.lines) {
     const s = invLineState(l);
-    if(s !== 'ok' || l.mode === 'skip') continue;
+    if(s !== 'ok' || l.mode === 'skip' || invIssue(l) !== 'ok') continue;
     if(l.mode === 'one') out.push({ tbl: l.item.tbl, id: l.item.id, field, qty: invTotalQty(l) });
     else if(l.mode === 'set') l.set.forEach(c => { if(!c.newItem) out.push({ tbl: c.tbl, id: c.id, field, qty: invTotalQty(l) * (+c.n || 1) }); });
     else l.mix.forEach(m => { if(+m.n > 0) out.push({ tbl: m.tbl, id: m.id, field, qty: +m.n }); });
@@ -16045,6 +16087,8 @@ function invLineRecord(l) {
            mix: l.mode === 'mix' ? l.mix.map(m => ({ tbl: m.tbl, id: m.id, name: nm(m), n: l.mixLater ? 0 : +m.n }))
               : l.mode === 'set' ? (l.set || []).map(c => c.newItem ? { set: true, n: +c.n || 1, name: c.newItem.name, newItem: { ...c.newItem } } : { set: true, tbl: c.tbl, id: c.id, name: nm(c), n: +c.n || 1 }) : null,
            newItem: l.mode === 'new' ? { ...l.newItem } : null,
+           priceEdit: l.priceEdited ? +l.priceEdit : undefined,
+           free: invZeroPrice(l) ? (l.freeChoice === 'price' ? 'price' : l.freeChoice === 'free' ? 'free' : '') : undefined, userPrice: l.freeChoice === 'price' ? +l.userPrice || 0 : undefined,
            status: !invDone(l) ? 'todo' : l.mode === 'skip' ? 'skip' : (st === 'later' ? 'later' : 'done') };
 }
 function invDone(l) { const x = invIssue(l); return x === 'ok' || x === 'later'; }
@@ -16403,10 +16447,13 @@ async function invOpenSplit(invoiceId) {
     const l = { i, srcIdx: k, desc: r.desc, code: r.code, extra: r.extra, uom: r.uom, qty: r.qty, price: r.price, disc: r.disc, amount: r.amount, pick: false, q: '' };
     if(r.status === 'later') {
       Object.assign(l, { ratio: r.ratio || 1, mode: 'mix', mixLater: false, conf: 'sure', ok: true, item: null, sugg: [],
+        freeChoice: r.free === 'price' && +r.userPrice > 0 ? 'price' : 'free', userPrice: r.free === 'price' ? +r.userPrice || '' : '', // 之前入一半时已经算好价钱（旧单没有这个 → 当送的，跟以前一样）
         mix: (r.mix || []).map(m => ({ tbl: m.tbl, id: m.id, n: 0 })).filter(m => invFind(m.tbl, m.id)) });
     } else {
       invMatch(l);
       if(r.ratio && r.ratio !== 1 && !l.aliasHit) l.ratio = r.ratio;
+      if(r.free === 'free' || (r.free === 'price' && +r.userPrice > 0)) Object.assign(l, { freeChoice: r.free, userPrice: r.free === 'price' ? +r.userPrice : '' });
+      if(r.priceEdit != null && !invZeroPrice(l)) Object.assign(l, { priceEdited: true, priceEdit: +r.priceEdit });
       // 上次填好但还没建的新货 / 套装，接回来
       if(!l.aliasHit && r.mode === 'new' && r.newItem) Object.assign(l, { mode: 'new', newItem: { ...r.newItem }, ratio: r.ratio || 1 });
       if(!l.aliasHit && r.mode === 'set' && Array.isArray(r.mix)) {
