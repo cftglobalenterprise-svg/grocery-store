@@ -15641,7 +15641,7 @@ function invRowFilter(q) {
   const ws = invNorm(q || '').split(' ').filter(Boolean);
   const box = document.getElementById('inv-allrows'); if(!box) return;
   let n = 0;
-  box.querySelectorAll('.inv-row').forEach(r => { const t = r.getAttribute('data-q') || ''; const show = ws.every(w => t.includes(w)) && (!INV.rowOk || r.getAttribute('data-k') === 'ok'); r.style.display = show ? '' : 'none'; if(show) n++; });
+  box.querySelectorAll('.inv-row').forEach(r => { const t = r.getAttribute('data-q') || ''; const show = ws.every(w => t.includes(w)) && (ws.length > 0 || !INV.rowOk || r.getAttribute('data-k') === 'ok'); r.style.display = show ? '' : 'none'; if(show) n++; });
   const none = document.getElementById('inv-rowq-none'); if(none) none.style.display = n ? 'none' : '';
 }
 function invRowHtml(i, k) {
@@ -15816,8 +15816,18 @@ function invOpenLine(i) {
 function invCloseLine(rerender) {
   const el = document.getElementById('inv-line-pop');
   if(el) el.remove();
+  const last = INV.popLine;
   INV.popLine = null;
-  if(rerender) { const sc = document.getElementById('inv-list'); const top = sc ? sc.scrollTop : 0; invRender(); const sc2 = document.getElementById('inv-list'); if(sc2) sc2.scrollTop = top; }
+  if(rerender) {
+    const sc = document.getElementById('inv-list'); const top = sc ? sc.scrollTop : 0; invRender(); const sc2 = document.getElementById('inv-list'); if(sc2) sc2.scrollTop = top;
+    // 刚改好的那一行：如果在列表里，卷到看得到的地方；「只看已配好」里看不到它，就改成看全部
+    if(last != null && !INV.onlyTodo) {
+      const rows = [...document.querySelectorAll('#inv-allrows .inv-row')].filter(r => r.getAttribute('onclick') === `invOpenLine(${last})`);
+      let r = rows[0];
+      if(r && r.style.display === 'none' && INV.rowOk) { INV.rowOk = false; invRender(); r = [...document.querySelectorAll('#inv-allrows .inv-row')].find(x => x.getAttribute('onclick') === `invOpenLine(${last})`); }
+      if(r && r.style.display !== 'none' && r.scrollIntoView) { try { r.scrollIntoView({ block: 'nearest' }); } catch(e) {} }
+    }
+  }
 }
 function invGroupOk(k) { INV.lines.forEach(l => { if(invIssue(l) === k) { l.ok = true; l.touched = true; if(k === 'noprice' && !l.freeChoice) l.freeChoice = 'free'; } }); invRender(); }
 function invGroupSkip() { INV.lines.forEach(l => { if(invIssue(l) === 'bad') { l.mode = 'skip'; l.skipBulk = true; } }); invRender(); }
