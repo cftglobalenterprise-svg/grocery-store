@@ -16289,6 +16289,7 @@ async function invConfirm() {
     if(madeNew) { try { await loadItems(); } catch(e) {} }
     try { const sp2 = document.getElementById('page-stock'); if(sp2 && sp2.classList.contains('active')) renderItems(); } catch(e) {}
     try { if(sp) closeInvoiceViewerModal(); _expandedSuppliers.add(sp ? sp.inv.supplier_id : INV.sup); await renderSuppliersPage(); } catch(e) {}
+    try { invAskSellPrices(allMoves, (data && data.new_items) || []); } catch(e) { console.error(e); }
   } catch(e) {
     console.error('[INV] confirm', e);
     setSync('err', '结果未确认');
@@ -16480,6 +16481,51 @@ async function invOpenSplit(invoiceId) {
   // 以前存单时还没建的新货，打开时马上建好（同名的直接用回，不重复建）
   const need = INV.lines.some(l => (l.mode === 'new' && invNewFormReady(l.newItem || {})) || (l.mode === 'set' && (l.set || []).some(c => c.newItem && invNewFormReady(c.newItem))));
   if(need && !INV_DRY && navigator.onLine !== false) { await invBuildPendingNew(); invRender(); }
+}
+// ── 入库后：这张单里还没有卖价的货，直接在这里填（不碰库存、不碰成本）──
+function invAskSellPrices(moves, newItems) {
+  const refMap = {}; for(const n of newItems) refMap[n.ref] = n;
+  const seen = new Set(), list = [];
+  for(const m of moves) {
+    const r = m.ref ? refMap[m.ref] : m; if(!r || r.id == null) continue;
+    const k = r.tbl + ':' + r.id; if(seen.has(k)) continue; seen.add(k);
+    const it = invFind(r.tbl, r.id);
+    if(it && !(+it.price > 0)) list.push(it);
+  }
+  if(!list.length) return;
+  const el = document.createElement('div'); el.id = 'inv-sell-pop';
+  el.style.cssText = 'position:fixed;inset:0;z-index:2400;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
+  el.innerHTML = `<div style="background:var(--bg);color:var(--text);width:100%;max-width:640px;max-height:88vh;border-radius:14px 14px 0 0;display:flex;flex-direction:column;overflow:hidden">
+    <div style="padding:12px 14px;border-bottom:1px solid var(--border)"><div style="font-size:16px;font-weight:800">💲 这 ${list.length} 样货还没有卖价</div>
+      <div style="font-size:12px;color:var(--text3);margin-top:2px">入库已经完成。在这里填卖价就好，不会改库存和成本。不填的可以先跳过。</div></div>
+    <div style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:8px 14px">
+      ${list.map((it, k) => `<div style="display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)">
+        <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;word-break:break-word">${gEsc(it.name)}</div>
+          <div style="font-size:11px;color:var(--text3)">${it.category ? gEsc(it.category) + ' · ' : ''}成本 ${lFmt(+it.cost_price || 0)}</div></div>
+        <span style="font-size:12px;color:var(--text3)">RM</span>
+        <input data-k="${k}" type="number" step="0.01" min="0" inputmode="decimal" placeholder="卖价" style="${INV_INP};width:90px;font-size:16px;text-align:center"></div>`).join('')}
+    </div>
+    <div style="padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--border);display:flex;gap:8px">
+      <button class="btn" style="flex:1;font-size:15px;padding:12px" onclick="document.getElementById('inv-sell-pop').remove()">先跳过</button>
+      <button id="inv-sell-go" class="btn" style="flex:2;font-size:15px;padding:12px;background:var(--green);border-color:var(--green);color:#fff;font-weight:700">保存卖价</button>
+    </div></div>`;
+  document.body.appendChild(el);
+  document.getElementById('inv-sell-go').onclick = () => invSaveSellPrices(list);
+}
+async function invSaveSellPrices(list) {
+  const rows = [...document.querySelectorAll('#inv-sell-pop input[data-k]')].map(x => ({ it: list[+x.getAttribute('data-k')], v: x.value === '' ? null : +x.value })).filter(r => r.it && r.v != null && r.v > 0);
+  if(!rows.length) { document.getElementById('inv-sell-pop').remove(); return; }
+  if(!guardOnline('改卖价')) return;
+  const btn = document.getElementById('inv-sell-go'); if(btn) { btn.disabled = true; btn.textContent = '⏳ 保存中…'; }
+  let ok = 0; const bad = [];
+  for(const r of rows) {
+    const { error } = await sb.from(itemTable(r.it)).update({ price: r.v }).eq('id', r.it.id);
+    if(error) bad.push(r.it.name); else { r.it.price = r.v; ok++; }
+  }
+  try { const sp2 = document.getElementById('page-stock'); if(sp2 && sp2.classList.contains('active')) renderItems(); } catch(e) {}
+  if(bad.length) { alert(`有 ${bad.length} 样没存到：\n` + bad.join('\n') + '\n\n请再按一次保存。'); if(btn) { btn.disabled = false; btn.textContent = '保存卖价'; } return; }
+  document.getElementById('inv-sell-pop').remove();
+  guardToast(`✅ 改好了 ${ok} 样货的卖价`);
 }
 // ── 🔗 配对记录：随时看、改、删记住的配对（不用打开发票）──
 const AM = { rows: [], sup: '', q: '', edit: null, eq: '' };
